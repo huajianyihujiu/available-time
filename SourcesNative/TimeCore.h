@@ -14,6 +14,8 @@ NSString *ATClock(NSDate *date, NSCalendar *calendar);
 @property(readonly) NSTimeInterval duration;
 @property(readonly) NSTimeInterval remaining;
 @property(readonly) double fraction;
+@property(readonly) NSString *percentageLabel;
+@property(readonly) BOOL lowResource;
 @property(readonly) BOOL active;
 @property(readonly) BOOL preparing;
 @property(readonly) NSInteger minutes;

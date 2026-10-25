@@ -38,6 +38,11 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
 - (BOOL)active { return [self.now compare:self.start]!=NSOrderedAscending && [self.now compare:self.end]==NSOrderedAscending; }
 - (NSTimeInterval)remaining { return self.active ? [self.end timeIntervalSinceDate:self.now] : 0; }
 - (double)fraction { return fmin(1,fmax(0,self.remaining/fmax(1,self.duration))); }
+- (NSString *)percentageLabel {
+    if (!self.active) return @"休息";
+    return self.fraction<0.01 ? @"<1%" : [NSString stringWithFormat:@"%.0f%%",floor(self.fraction*100)];
+}
+- (BOOL)lowResource { return self.active && self.remaining<=self.duration*0.1; }
 - (BOOL)preparing { return self.active && self.remaining<=self.preparationMinutes*60; }
 - (NSInteger)minutes { return (NSInteger)ceil(self.remaining/60); }
 - (NSString *)windowID { return [NSString stringWithFormat:@"%.0f-%.0f",self.start.timeIntervalSince1970,self.end.timeIntervalSince1970]; }

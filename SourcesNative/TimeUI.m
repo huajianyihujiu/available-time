@@ -40,11 +40,11 @@ NSImage *ATBatteryImage(ATDay *day) {
         NSRectFill(NSMakeRect(NSMaxX(interior)-interior.size.width*day.fraction,interior.origin.y,interior.size.width*day.fraction,interior.size.height));
         [NSGraphicsContext restoreGraphicsState];
         NSDictionary *a=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:NSColor.blackColor};
-        NSSize s=[day.compactLabel sizeWithAttributes:a];
-        [day.compactLabel drawAtPoint:NSMakePoint(NSMidX(rect)-s.width/2,10-s.height/2) withAttributes:a];
+        NSSize s=[day.percentageLabel sizeWithAttributes:a];
+        [day.percentageLabel drawAtPoint:NSMakePoint(NSMidX(rect)-s.width/2,10-s.height/2) withAttributes:a];
         return YES;
     }];
-    image.template=YES; image.accessibilityDescription=day.durationLabel; return image;
+    image.template=YES; image.accessibilityDescription=day.active ? [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel] : day.durationLabel; return image;
 }
 @implementation ATGridView
 - (BOOL)isFlipped { return YES; }
@@ -69,6 +69,11 @@ NSImage *ATBatteryImage(ATDay *day) {
 static const CGFloat ATLinePadding=10;
 static const CGFloat ATFlowReach=56;
 static const CFTimeInterval ATFlowDuration=1.6;
+
+static NSArray<NSNumber *> *ATColorComponents(CGColorRef color) {
+    NSColor *rgb=[[NSColor colorWithCGColor:color] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    return @[@(rgb.redComponent),@(rgb.greenComponent),@(rgb.blueComponent),@(rgb.alphaComponent)];
+}
 
 // Matching path topology lets Core Animation morph a connected liquid front.
 static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL upper) {
@@ -101,6 +106,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
 @property CAShapeLayer *waterFront;
 @property NSArray<CAShapeLayer *> *waterRibbons;
 @property CGFloat lineHeight;
+@property(nonatomic) BOOL lowResource;
 @property(nonatomic) BOOL motionEnabled;
 - (void)layoutWidth:(CGFloat)width progress:(CGFloat)progress height:(CGFloat)height scale:(CGFloat)scale;
 @end
@@ -109,32 +115,43 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
 - (instancetype)initWithFrame:(NSRect)frame {
     if ((self=[super initWithFrame:frame])) {
         self.wantsLayer=YES; self.layer.masksToBounds=YES;
-        NSColor *orange=[NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:1];
-        NSColor *gold=[NSColor colorWithSRGBRed:1 green:0.84 blue:0.4 alpha:1];
-        _track=[CALayer layer]; _track.backgroundColor=[orange colorWithAlphaComponent:0.12].CGColor;
-        _progress=[CALayer layer]; _progress.backgroundColor=orange.CGColor; _progress.masksToBounds=YES;
+        _track=[CALayer layer];
+        _progress=[CALayer layer]; _progress.masksToBounds=YES;
         _flowBand=[CALayer layer]; _flowBand.masksToBounds=YES;
         [self.layer addSublayer:_track]; [self.layer addSublayer:_progress]; [_progress addSublayer:_flowBand];
         NSMutableArray *flows=[NSMutableArray new];
         for (NSUInteger i=0;i<2;i++) {
             CAGradientLayer *flow=[CAGradientLayer layer];
             flow.startPoint=CGPointMake(0,0.5); flow.endPoint=CGPointMake(1,0.5);
-            flow.colors=@[(id)[gold colorWithAlphaComponent:0].CGColor,(id)gold.CGColor,(id)[gold colorWithAlphaComponent:0].CGColor];
             flow.locations=@[@0,@0.65,@1]; flow.opacity=0;
             [_flowBand addSublayer:flow]; [flows addObject:flow];
         }
         _flows=[flows copy];
-        _waterFront=[CAShapeLayer layer]; _waterFront.fillColor=orange.CGColor; _waterFront.opacity=0;
+        _waterFront=[CAShapeLayer layer]; _waterFront.opacity=0;
         [self.layer addSublayer:_waterFront];
         NSMutableArray *ribbons=[NSMutableArray new];
         for (NSUInteger i=0;i<2;i++) {
-            CAShapeLayer *ribbon=[CAShapeLayer layer]; ribbon.fillColor=NULL; ribbon.strokeColor=gold.CGColor;
+            CAShapeLayer *ribbon=[CAShapeLayer layer]; ribbon.fillColor=NULL;
             ribbon.lineWidth=0.65; ribbon.lineCap=kCALineCapRound; ribbon.opacity=0;
             [self.layer addSublayer:ribbon]; [ribbons addObject:ribbon];
         }
         _waterRibbons=[ribbons copy];
+        self.lowResource=NO;
     }
     return self;
+}
+- (void)setLowResource:(BOOL)lowResource {
+    if (_lowResource==lowResource && self.progress.backgroundColor) return;
+    _lowResource=lowResource;
+    NSColor *base=lowResource ? [NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:1]
+        : [NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:1];
+    NSColor *light=lowResource ? [NSColor colorWithSRGBRed:1 green:0.65 blue:0.58 alpha:1]
+        : [NSColor colorWithSRGBRed:1 green:0.84 blue:0.4 alpha:1];
+    self.track.backgroundColor=[base colorWithAlphaComponent:0.12].CGColor;
+    self.progress.backgroundColor=base.CGColor; self.waterFront.fillColor=base.CGColor;
+    for (CAGradientLayer *flow in self.flows)
+        flow.colors=@[(id)[light colorWithAlphaComponent:0].CGColor,(id)light.CGColor,(id)[light colorWithAlphaComponent:0].CGColor];
+    for (CAShapeLayer *ribbon in self.waterRibbons) ribbon.strokeColor=light.CGColor;
 }
 - (void)layoutWidth:(CGFloat)width progress:(CGFloat)progress height:(CGFloat)height scale:(CGFloat)scale {
     if (self.lineHeight!=height) self.motionEnabled=NO;
@@ -224,6 +241,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CGFloat width=round(frame.size.width*(1-day.fraction)*scale)/scale;
         [CATransaction begin]; [CATransaction setDisableActions:YES];
         ATProgressLineView *view=(ATProgressLineView *)panel.contentView;
+        view.lowResource=day.lowResource;
         [view layoutWidth:frame.size.width progress:width height:height scale:scale];
         view.motionEnabled=width>=8 && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
         [CATransaction commit];
@@ -261,6 +279,8 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             @"frame":NSStringFromRect(panel.frame),@"progressFrame":NSStringFromRect(view.progress.frame),
             @"progressFraction":@(view.bounds.size.width>0 ? view.progress.bounds.size.width/view.bounds.size.width : 0),
             @"direction":@"left-to-right-growth",@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
+            @"lowResource":@(view.lowResource),@"lineColor":ATColorComponents(view.progress.backgroundColor),
+            @"waterColor":ATColorComponents(view.waterFront.fillColor),@"ribbonColor":ATColorComponents(view.waterRibbons.firstObject.strokeColor),
             @"motionEnabled":@(view.motionEnabled),@"reduceMotion":@(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
             @"flowOffsets":flowOffsets,@"flowOpacities":flowOpacities,@"flowAnimations":flowAnimations,
             @"waterFrame":NSStringFromRect(view.waterFront.frame),@"waterOpacity":@(front.opacity),

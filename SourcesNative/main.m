@@ -109,10 +109,10 @@
     if (returned) [self.defaults setObject:self.presence.lastNotice forKey:@"lastReturnNotice"];
     BOOL changed=!self.day || current.minutes!=self.day.minutes || ![current.windowID isEqual:self.day.windowID] || current.preparing!=self.day.preparing;
     self.day=current;
-    NSString *key=[NSString stringWithFormat:@"%@-%ld",current.compactLabel,(NSInteger)(current.fraction*58)];
+    NSString *key=[NSString stringWithFormat:@"%@-%@-%ld",current.percentageLabel,current.compactLabel,(NSInteger)(current.fraction*58)];
     if (![key isEqual:self.lastBattery]) {
         self.status.button.image=ATBatteryImage(current);
-        self.status.button.toolTip=[NSString stringWithFormat:@"余时 · %@ · %@",current.durationLabel,current.active ? [NSString stringWithFormat:@"%@ 入睡",[self clock:current.end]] : [NSString stringWithFormat:@"%@ 开始",[self clock:current.nextStart]]];
+        self.status.button.toolTip=[NSString stringWithFormat:@"余时 · %@ · %@",current.active ? [NSString stringWithFormat:@"剩余 %@ · %@",current.percentageLabel,current.durationLabel] : current.durationLabel,current.active ? [NSString stringWithFormat:@"%@ 入睡",[self clock:current.end]] : [NSString stringWithFormat:@"%@ 开始",[self clock:current.nextStart]]];
         self.status.button.accessibilityLabel=self.status.button.toolTip;
         self.lastBattery=key;
     }
@@ -137,7 +137,8 @@
     if (!self.diagnosticPath) return;
     NSDictionary *d=@{@"version":NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"unknown",@"preview":@(self.previewDate!=nil),@"label":self.day.compactLabel,
         @"clock":[[NSISO8601DateFormatter new] stringFromDate:self.now],@"remainingSeconds":@(self.day.remaining),
-        @"fraction":@(self.day.fraction),@"blocks":@(self.day.blocks.count),@"preferences":self.preferences,
+        @"fraction":@(self.day.fraction),@"statusLabel":self.day.percentageLabel,@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
+        @"lowResource":@(self.day.lowResource),@"blocks":@(self.day.blocks.count),@"preferences":self.preferences,
         @"suspended":@(self.suspended),@"idleSeconds":@(isfinite(idle)?idle:0),@"panelVisible":@(self.panel.visible),
         @"automatic":@(self.automatic),@"editing":@(self.editing),@"panelKey":@(self.panel.keyWindow),@"panelFrame":NSStringFromRect(self.panel.frame),
         @"statusFrame":NSStringFromRect(self.status.button.window.frame),@"statusWindowNumber":@(self.status.button.window.windowNumber),
@@ -213,7 +214,7 @@
     NSString *title=self.reason ? [self reasonTitle] : (self.day.active ? (self.day.preparing ? @"睡前准备 · 剩余可用时间" : @"今日剩余可用时间") : @"现在是休息时段");
     ATLabel(v,title,NSMakeRect(20,52,244,19),12,NSColor.secondaryLabelColor,NSFontWeightMedium);
     if (self.day.active) {
-        NSString *percentage=self.day.fraction<0.01 ? @"<1%" : [NSString stringWithFormat:@"%.0f%%",floor(self.day.fraction*100)];
+        NSString *percentage=self.day.percentageLabel;
         NSTextField *share=ATLabel(v,percentage,NSMakeRect(270,52,58,19),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
         share.alignment=NSTextAlignmentRight; share.accessibilityLabel=[NSString stringWithFormat:@"剩余比例 %@",percentage];
     }
@@ -324,6 +325,12 @@
     NSView *v=self.panel.contentView; [v layoutSubtreeIfNeeded];
     NSBitmapImageRep *rep=[v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
     [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:self.renderPath atomically:YES];
+    NSImage *assignedImage=self.status.button.image;
+    NSImage *statusPreview=[NSImage imageWithSize:assignedImage.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        [NSColor.whiteColor setFill]; NSRectFill(rect); [assignedImage drawInRect:rect]; return YES;
+    }];
+    NSBitmapImageRep *battery=[NSBitmapImageRep imageRepWithData:statusPreview.TIFFRepresentation];
+    [[battery representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[self.renderPath stringByAppendingString:@".status.png"] atomically:YES];
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)flag { [self showManual:nil]; return NO; }
 @end

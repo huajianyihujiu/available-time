@@ -27,20 +27,26 @@ NSVisualEffectView *ATMaterial(NSSize size) {
     return v;
 }
 NSString *ATStatusLabel(ATDay *day) {
-    return day.active ? [NSString stringWithFormat:@"%@\n%@",day.percentageLabel,day.compactLabel] : @"休息";
+    return day.active ? [NSString stringWithFormat:@"%@ · %@",day.hourLabel,day.percentageLabel] : @"休息";
 }
 NSImage *ATStatusImage(ATDay *day) {
-    NSImage *image=[NSImage imageWithSize:NSMakeSize(44,22) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-        NSDictionary *primary=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:NSColor.blackColor};
-        if (day.active) {
-            NSDictionary *secondary=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:9 weight:NSFontWeightRegular],NSForegroundColorAttributeName:[NSColor.blackColor colorWithAlphaComponent:0.85]};
-            NSSize percentage=[day.percentageLabel sizeWithAttributes:primary], duration=[day.compactLabel sizeWithAttributes:secondary];
-            [day.percentageLabel drawAtPoint:NSMakePoint(NSMidX(rect)-percentage.width/2,10) withAttributes:primary];
-            [day.compactLabel drawAtPoint:NSMakePoint(NSMidX(rect)-duration.width/2,0) withAttributes:secondary];
-        } else {
-            NSSize size=[@"休息" sizeWithAttributes:primary];
-            [@"休息" drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,NSMidY(rect)-size.height/2) withAttributes:primary];
-        }
+    NSString *label=ATStatusLabel(day);
+    NSDictionary *attributes=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:NSColor.blackColor};
+    NSSize textSize=[label sizeWithAttributes:attributes];
+    CGFloat bodyWidth=ceil(MAX(48,textSize.width+10));
+    NSImage *image=[NSImage imageWithSize:NSMakeSize(bodyWidth+6,20) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSRect body=NSMakeRect(1,2.5,bodyWidth,15);
+        [[NSColor.blackColor colorWithAlphaComponent:0.65] setStroke];
+        NSBezierPath *outline=[NSBezierPath bezierPathWithRoundedRect:body xRadius:3 yRadius:3]; outline.lineWidth=1; [outline stroke];
+        [[NSColor.blackColor colorWithAlphaComponent:0.65] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(bodyWidth+2.5,7,2,6) xRadius:1 yRadius:1] fill];
+        NSRect interior=NSInsetRect(body,2,2);
+        [NSGraphicsContext saveGraphicsState];
+        [[NSBezierPath bezierPathWithRoundedRect:interior xRadius:1 yRadius:1] addClip];
+        [[NSColor.blackColor colorWithAlphaComponent:0.18] setFill];
+        NSRectFill(NSMakeRect(interior.origin.x,interior.origin.y,interior.size.width*day.fraction,interior.size.height));
+        [NSGraphicsContext restoreGraphicsState];
+        [label drawAtPoint:NSMakePoint(NSMidX(body)-textSize.width/2,10-textSize.height/2) withAttributes:attributes];
         return YES;
     }];
     image.template=YES; image.accessibilityDescription=day.active ? [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel] : day.durationLabel; return image;
@@ -68,6 +74,15 @@ NSImage *ATStatusImage(ATDay *day) {
 static const CGFloat ATLinePadding=10;
 static const CGFloat ATFlowReach=56;
 static const CFTimeInterval ATFlowDuration=1.6;
+static const CGPoint ATSparkVectors[]={
+    {-8,0},{-7,2},{-6,-3},{-7.5,1},{-6.5,-2.5},{1.5,3.5},
+    {-7.5,-1},{-6,3.5},{-7,-2},{-6.5,2.5},{-8,0},{-5.5,-4},
+    {-7,1.5},{-7.5,-0.5},{1.5,-3.5},{-6.5,-3},{-6,3},{-7.5,0.5}
+};
+static const CFTimeInterval ATSparkInterval=0.04;
+static const CFTimeInterval ATSparkLifetime=0.20;
+static const CGFloat ATSparkDistanceScale=1.0/3.0;
+static const CGFloat ATSparkVerticalStretch=1.5;
 
 static NSArray<NSNumber *> *ATColorComponents(CGColorRef color) {
     NSColor *rgb=[[NSColor colorWithCGColor:color] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
@@ -105,7 +120,9 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
 @property CAShapeLayer *waterFront;
 @property NSArray<CAShapeLayer *> *waterRibbons;
 @property CGFloat lineHeight;
-@property(nonatomic) BOOL lowResource;
+@property(nonatomic) BOOL red;
+@property(nonatomic) BOOL resting;
+@property NSArray<CALayer *> *sparks;
 @property(nonatomic) BOOL motionEnabled;
 - (void)layoutWidth:(CGFloat)width progress:(CGFloat)progress height:(CGFloat)height scale:(CGFloat)scale;
 @end
@@ -135,16 +152,28 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             [self.layer addSublayer:ribbon]; [ribbons addObject:ribbon];
         }
         _waterRibbons=[ribbons copy];
-        self.lowResource=NO;
+        NSMutableArray *sparks=[NSMutableArray new];
+        for (NSUInteger i=0;i<sizeof(ATSparkVectors)/sizeof(ATSparkVectors[0]);i++) {
+            CALayer *spark=[CALayer layer]; BOOL left=ATSparkVectors[i].x<0;
+            spark.backgroundColor=[NSColor colorWithSRGBRed:1 green:left ? 0.43 : 0.72 blue:left ? 0.03 : 0.2 alpha:1].CGColor;
+            spark.opacity=0; spark.shadowColor=[NSColor colorWithSRGBRed:1 green:0.43 blue:0.03 alpha:1].CGColor;
+            spark.shadowRadius=0.35; spark.shadowOpacity=0.3; spark.shadowOffset=CGSizeZero;
+            [self.layer addSublayer:spark]; [sparks addObject:spark];
+        }
+        _sparks=[sparks copy]; self.red=NO;
     }
     return self;
 }
-- (void)setLowResource:(BOOL)lowResource {
-    if (_lowResource==lowResource && self.progress.backgroundColor) return;
-    _lowResource=lowResource;
-    NSColor *base=lowResource ? [NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:1]
+- (void)setResting:(BOOL)resting {
+    if (_resting==resting) return;
+    self.motionEnabled=NO; _resting=resting;
+}
+- (void)setRed:(BOOL)red {
+    if (_red==red && self.progress.backgroundColor) return;
+    _red=red;
+    NSColor *base=red ? [NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:1]
         : [NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:1];
-    NSColor *light=lowResource ? [NSColor colorWithSRGBRed:1 green:0.65 blue:0.58 alpha:1]
+    NSColor *light=red ? [NSColor colorWithSRGBRed:1 green:0.65 blue:0.58 alpha:1]
         : [NSColor colorWithSRGBRed:1 green:0.84 blue:0.4 alpha:1];
     self.track.backgroundColor=[base colorWithAlphaComponent:0.12].CGColor;
     self.progress.backgroundColor=base.CGColor; self.waterFront.fillColor=base.CGColor;
@@ -156,18 +185,26 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     if (self.lineHeight!=height) self.motionEnabled=NO;
     self.lineHeight=height;
     self.track.frame=CGRectMake(0,ATLinePadding,width,height);
-    self.progress.frame=CGRectMake(0,ATLinePadding,progress,height);
+    CGFloat origin=self.resting ? width-progress : 0;
+    self.progress.frame=CGRectMake(origin,ATLinePadding,progress,height);
     // Keep the first four points static even when the day's progress is still tiny.
     CGFloat flowStart=MAX(4,progress-ATFlowReach);
     self.flowBand.frame=CGRectMake(flowStart,0,MAX(0,progress-flowStart),height);
     for (CAGradientLayer *flow in self.flows) { flow.frame=CGRectMake(0,0,16,height); flow.contentsScale=scale; }
     CGFloat radius=height/2+1.4;
-    CGRect frontFrame=CGRectMake(progress-4,ATLinePadding+height/2-radius,7,radius*2);
+    CGRect frontFrame=CGRectMake(origin+progress-4,ATLinePadding+height/2-radius,7,radius*2);
     self.waterFront.frame=frontFrame;
     CGPathRef path=ATWaterPath(height,0,NO,NO); self.waterFront.path=path; CGPathRelease(path);
     for (NSUInteger i=0;i<self.waterRibbons.count;i++) {
         CAShapeLayer *ribbon=self.waterRibbons[i]; ribbon.frame=frontFrame;
         path=ATWaterPath(height,0,YES,i==0); ribbon.path=path; CGPathRelease(path); ribbon.contentsScale=scale;
+    }
+    for (NSUInteger i=0;i<self.sparks.count;i++) {
+        CALayer *spark=self.sparks[i]; BOOL left=ATSparkVectors[i].x<0;
+        CGFloat length=left ? 3.6 : 2.8, thickness=left ? 1.6 : 1.4;
+        spark.bounds=CGRectMake(0,0,length,thickness); spark.position=CGPointMake(origin,ATLinePadding+height/2);
+        spark.transform=CATransform3DMakeRotation(atan2(ATSparkVectors[i].y*ATSparkVerticalStretch,ATSparkVectors[i].x),0,0,1);
+        spark.cornerRadius=thickness/2; spark.contentsScale=scale;
     }
     for (CALayer *layer in @[self.track,self.progress,self.flowBand,self.waterFront]) layer.contentsScale=scale;
 }
@@ -175,12 +212,33 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     if (_motionEnabled==enabled) return;
     _motionEnabled=enabled;
     if (!enabled) {
+        [CATransaction begin]; [CATransaction setDisableActions:YES];
         for (CALayer *flow in self.flows) [flow removeAllAnimations];
         [self.waterFront removeAllAnimations]; self.waterFront.opacity=0;
         for (CALayer *ribbon in self.waterRibbons) [ribbon removeAllAnimations];
+        for (CALayer *spark in self.sparks) [spark removeAllAnimations];
+        [CATransaction commit];
         return;
     }
     CFTimeInterval start=CACurrentMediaTime();
+    if (self.resting) {
+        // Every spark starts visibly at the edge; overlapping flights stay close and mostly leftward.
+        for (NSUInteger i=0;i<self.sparks.count;i++) {
+            NSArray *times=@[@0,@0.12,@0.40,@0.70,@1];
+            CGPoint vector=CGPointMake(ATSparkVectors[i].x*ATSparkDistanceScale,ATSparkVectors[i].y*ATSparkDistanceScale*ATSparkVerticalStretch);
+            CAKeyframeAnimation *x=[CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+            x.values=@[@0,@(vector.x*0.12),@(vector.x*0.55),@(vector.x*0.85),@(vector.x)]; x.keyTimes=times; x.duration=ATSparkLifetime;
+            CAKeyframeAnimation *y=[CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+            y.values=@[@0,@(vector.y*0.12),@(vector.y*0.55),@(vector.y*0.85),@(vector.y)]; y.keyTimes=times; y.duration=ATSparkLifetime;
+            CAKeyframeAnimation *light=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+            light.values=@[@1,@1,@1,@0.75,@0]; light.keyTimes=times; light.duration=ATSparkLifetime;
+            CAAnimationGroup *spark=[CAAnimationGroup animation]; spark.animations=@[x,y,light];
+            spark.duration=self.sparks.count*ATSparkInterval; spark.repeatCount=HUGE_VALF; spark.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+            spark.beginTime=[self.sparks[i] convertTime:start fromLayer:nil]-i*ATSparkInterval;
+            [self.sparks[i] addAnimation:spark forKey:@"edgeSpark"];
+        }
+        return;
+    }
     CAMediaTimingFunction *ease=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
     for (NSUInteger i=0;i<self.flows.count;i++) {
         CABasicAnimation *travel=[CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
@@ -220,7 +278,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
 @implementation ATLineController
 - (instancetype)init { if ((self=[super init])) _windows=[NSMutableDictionary new]; return self; }
 - (void)update:(ATDay *)day preferences:(NSDictionary *)p suspended:(BOOL)suspended {
-    if (![p[@"topLine"] boolValue] || !day.active || suspended) { [self hide]; return; }
+    if (![p[@"topLine"] boolValue] || suspended || (!day.active && day.restDuration<=0)) { [self hide]; return; }
     NSMutableSet *ids=[NSMutableSet new];
     for (NSScreen *screen in NSScreen.screens) {
         NSNumber *identifier=screen.deviceDescription[@"NSScreenNumber"]; [ids addObject:identifier];
@@ -237,12 +295,14 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CGFloat inset=MAX(MAX(NSStatusBar.systemStatusBar.thickness,screen.safeAreaInsets.top),NSMaxY(screen.frame)-NSMaxY(screen.visibleFrame));
         NSRect frame=NSMakeRect(screen.frame.origin.x,NSMaxY(screen.frame)-inset-height-ATLinePadding,screen.frame.size.width,height+ATLinePadding*2);
         if (!NSEqualRects(panel.frame,frame)) [panel setFrame:frame display:NO];
-        CGFloat width=round(frame.size.width*(1-day.fraction)*scale)/scale;
+        BOOL resting=!day.active;
+        CGFloat fraction=resting ? day.restFraction : 1-day.fraction;
+        CGFloat width=round(frame.size.width*fraction*scale)/scale;
         [CATransaction begin]; [CATransaction setDisableActions:YES];
         ATProgressLineView *view=(ATProgressLineView *)panel.contentView;
-        view.lowResource=day.lowResource;
+        view.resting=resting; view.red=resting || day.lowResource;
         [view layoutWidth:frame.size.width progress:width height:height scale:scale];
-        view.motionEnabled=width>=8 && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+        view.motionEnabled=width>=(resting ? 1 : 8) && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
         [CATransaction commit];
         if (!panel.visible) [panel orderFrontRegardless];
     }
@@ -274,16 +334,23 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             [ribbonOpacities addObject:@(ribbon.presentationLayer.opacity)];
             [ribbonAnimations addObject:ribbon.animationKeys ?: @[]];
         }
+        NSMutableArray *sparkOpacities=[NSMutableArray new], *sparkAnimations=[NSMutableArray new], *sparkOffsets=[NSMutableArray new];
+        for (CALayer *spark in view.sparks) {
+            [sparkOpacities addObject:@(spark.presentationLayer.opacity)]; [sparkAnimations addObject:spark.animationKeys ?: @[]];
+            CATransform3D transform=spark.presentationLayer.transform; [sparkOffsets addObject:@[@(transform.m41),@(transform.m42)]];
+        }
         [result addObject:@{@"display":identifier,@"visible":@(panel.visible),@"ignoresMouse":@(panel.ignoresMouseEvents),
             @"frame":NSStringFromRect(panel.frame),@"progressFrame":NSStringFromRect(view.progress.frame),
             @"progressFraction":@(view.bounds.size.width>0 ? view.progress.bounds.size.width/view.bounds.size.width : 0),
-            @"direction":@"left-to-right-growth",@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
-            @"lowResource":@(view.lowResource),@"lineColor":ATColorComponents(view.progress.backgroundColor),
+            @"direction":view.resting ? @"left-to-right-consumption" : @"left-to-right-growth",@"resting":@(view.resting),@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
+            @"red":@(view.red),@"lineColor":ATColorComponents(view.progress.backgroundColor),
             @"waterColor":ATColorComponents(view.waterFront.fillColor),@"ribbonColor":ATColorComponents(view.waterRibbons.firstObject.strokeColor),
             @"motionEnabled":@(view.motionEnabled),@"reduceMotion":@(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
             @"flowOffsets":flowOffsets,@"flowOpacities":flowOpacities,@"flowAnimations":flowAnimations,
             @"waterFrame":NSStringFromRect(view.waterFront.frame),@"waterOpacity":@(front.opacity),
             @"waterPathBounds":NSStringFromRect(front.path ? CGPathGetBoundingBox(front.path) : CGRectZero),
+            @"sparkOpacities":sparkOpacities,@"sparkAnimations":sparkAnimations,@"sparkOffsets":sparkOffsets,
+            @"sparkOrigin":NSStringFromPoint(view.sparks.firstObject.position),
             @"waterAnimations":view.waterFront.animationKeys ?: @[],@"ribbonOpacities":ribbonOpacities,@"ribbonAnimations":ribbonAnimations}];
     }
     return result;

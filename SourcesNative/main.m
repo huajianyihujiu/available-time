@@ -56,7 +56,7 @@
     self.locked=[session[@"CGSSessionScreenIsLocked"] boolValue];
     self.inactive=session[(__bridge NSString *)kCGSessionOnConsoleKey] && ![session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue];
     self.line=[ATLineController new];
-    self.status=[NSStatusBar.systemStatusBar statusItemWithLength:48];
+    self.status=[NSStatusBar.systemStatusBar statusItemWithLength:72];
     self.status.button.target=self; self.status.button.action=@selector(toggle:);
     self.panel=[[ATPanel alloc] initWithContentRect:NSZeroRect styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     self.panel.title=@"余时 · 可用时间"; self.panel.backgroundColor=NSColor.clearColor;
@@ -112,6 +112,7 @@
     NSString *key=[NSString stringWithFormat:@"%@-%@-%ld",current.percentageLabel,current.compactLabel,(NSInteger)(current.fraction*58)];
     if (![key isEqual:self.lastBattery]) {
         self.status.button.image=ATStatusImage(current);
+        self.status.length=self.status.button.image.size.width+4;
         self.status.button.toolTip=[NSString stringWithFormat:@"余时 · %@ · %@",current.active ? [NSString stringWithFormat:@"剩余 %@ · %@",current.percentageLabel,current.durationLabel] : current.durationLabel,current.active ? [NSString stringWithFormat:@"%@ 入睡",[self clock:current.end]] : [NSString stringWithFormat:@"%@ 开始",[self clock:current.nextStart]]];
         self.status.button.accessibilityLabel=self.status.button.toolTip;
         self.lastBattery=key;
@@ -137,7 +138,8 @@
     if (!self.diagnosticPath) return;
     NSDictionary *d=@{@"version":NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"unknown",@"preview":@(self.previewDate!=nil),@"label":self.day.compactLabel,
         @"clock":[[NSISO8601DateFormatter new] stringFromDate:self.now],@"remainingSeconds":@(self.day.remaining),
-        @"fraction":@(self.day.fraction),@"statusLabel":ATStatusLabel(self.day),@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
+        @"fraction":@(self.day.fraction),@"restFraction":@(self.day.restFraction),@"restRemainingSeconds":@(self.day.restRemaining),
+        @"statusLabel":ATStatusLabel(self.day),@"statusItemLength":@(self.status.length),@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
         @"lowResource":@(self.day.lowResource),@"blocks":@(self.day.blocks.count),@"preferences":self.preferences,
         @"suspended":@(self.suspended),@"idleSeconds":@(isfinite(idle)?idle:0),@"panelVisible":@(self.panel.visible),
         @"automatic":@(self.automatic),@"editing":@(self.editing),@"panelKey":@(self.panel.keyWindow),@"panelFrame":NSStringFromRect(self.panel.frame),

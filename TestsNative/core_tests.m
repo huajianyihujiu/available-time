@@ -56,6 +56,29 @@ static void resourceTests(void) {
     NSMutableDictionary *bad=[p mutableCopy]; bad[@"sleep"]=bad[@"wake"]; check(!ATPreferencesValid(bad),@"reject identical boundaries");
     bad[@"wake"]=@"invalid"; check(!ATPreferencesValid(bad),@"reject invalid stored types");
 }
+static void restAndHourTests(void) {
+    NSDictionary *p=ATDefaultPreferences();
+    check([day(@"08:00",p).hourLabel isEqual:@"15.0H"],@"decimal hours at wake");
+    check([day(@"18:30",p).hourLabel isEqual:@"4.5H"],@"decimal hour status format");
+    check([day(@"22:54",p).hourLabel isEqual:@"0.1H"],@"one tenth hour boundary");
+    check([day(@"22:55",p).hourLabel isEqual:@"<0.1H"],@"positive final minutes do not round to zero hours");
+    check([day(@"23:00",p).hourLabel isEqual:@"休息"],@"rest is not available waking time");
+    ATDay *bed=day(@"23:00",p);
+    check(bed.restDuration==32400 && bed.restRemaining==32400 && bed.restFraction==1,@"rest resets at bedtime for nine hours");
+    ATDay *early=day(@"00:00",p);
+    check(early.restRemaining==28800 && fabs(early.restFraction-8.0/9)<1e-9,@"rest carries across midnight");
+    check(day(@"03:30",p).restFraction==0.5,@"rest midpoint has half remaining");
+    ATDay *last=[ATDay at:date(@"2026-10-25T07:59:59+08:00") preferences:p calendar:calendar(@"Asia/Shanghai")];
+    check(last.restRemaining==1 && fabs(last.restFraction-1.0/32400)<1e-9,@"last rest second remains positive");
+    check(day(@"08:00",p).restRemaining==0 && day(@"08:00",p).restFraction==0,@"wake ends rest and starts active progress");
+    NSMutableDictionary *night=[p mutableCopy]; night[@"wake"]=@600; night[@"sleep"]=@120;
+    ATDay *n=day(@"03:00",night);
+    check(n.restDuration==28800 && n.restRemaining==25200 && n.restFraction==0.875,@"overnight waking schedule has a daytime rest window");
+    ATDay *spring=[ATDay at:date(@"2026-03-08T03:30:00-04:00") preferences:p calendar:calendar(@"America/New_York")];
+    check(spring.restDuration==28800 && spring.restRemaining==16200,@"spring rest uses real elapsed seconds");
+    ATDay *fall=[ATDay at:date(@"2026-11-01T03:30:00-05:00") preferences:p calendar:calendar(@"America/New_York")];
+    check(fall.restDuration==36000 && fall.restRemaining==16200,@"fall rest uses real elapsed seconds");
+}
 static void milestoneTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];
     check(!evaluate(m,@"19:59",p,YES),@"first sample only establishes baseline");
@@ -99,4 +122,4 @@ static void presenceTests(void) {
     ATPresence *restarted=[ATPresence new]; restarted.lastNotice=r.lastNotice; [restarted suspend:at(@"18:14")];
     check(![restarted update:at(@"18:26") idle:0 suspended:NO preferences:p],@"persisted cooldown after restart");
 }
-int main(void) { @autoreleasepool { resourceTests(); milestoneTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }
+int main(void) { @autoreleasepool { resourceTests(); restAndHourTests(); milestoneTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }

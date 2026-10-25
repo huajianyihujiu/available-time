@@ -32,14 +32,14 @@ NSString *ATStatusLabel(ATDay *day) {
 NSString *ATStatusDescription(ATDay *day) {
     if (day.active) return [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel];
     NSInteger minutes=(NSInteger)ceil(day.restRemaining/60);
-    return [NSString stringWithFormat:@"休息余量 %@，距起床 %ld 小时 %ld 分钟",day.statusPercentageLabel,minutes/60,minutes%60];
+    return [NSString stringWithFormat:@"剩余可休息 %@，%ld 小时 %ld 分钟后起床",day.statusPercentageLabel,minutes/60,minutes%60];
 }
 NSImage *ATStatusImage(ATDay *day, NSAppearance *appearance) {
     NSString *label=ATStatusLabel(day);
     __block NSColor *foreground;
     [appearance performAsCurrentDrawingAppearance:^{ foreground=[NSColor.labelColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace]; }];
-    NSColor *energy=day.active ? [NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:0.24]
-        : [NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:0.24];
+    NSColor *energy=day.active ? [NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:0.40]
+        : [NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:0.40];
     CGFloat fraction=day.active ? day.fraction : day.restFraction;
     NSDictionary *attributes=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:foreground};
     NSSize textSize=[label sizeWithAttributes:attributes];

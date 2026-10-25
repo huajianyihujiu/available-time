@@ -20,11 +20,11 @@ static void statusImageTests(NSDictionary *prefs, NSCalendar *cal, NSString *out
             NSColor *c=[[raw colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
             double r=c.redComponent,g=c.greenComponent,b=c.blueComponent,a=c.alphaComponent;
             if (a>0.8 && fabs(r-g)<0.02 && fabs(g-b)<0.02 && (dark ? r>0.85 : r<0.15)) textPixels++;
-            if (a>0.1 && a<0.4 && r-g>0.2 && (rest ? fabs(g-b)<0.1 : g-b>0.2)) energyPixels++;
+            if (a>0.32 && a<0.5 && r-g>0.2 && (rest ? fabs(g-b)<0.1 : g-b>0.2)) energyPixels++;
         }
         check(textPixels>5,@"battery text contrasts in both native appearances");
-        check(energyPixels>5,@"pale orange or red energy is present");
-        check(image.size.width+4<=115 && image.size.height==20,@"signed battery remains compact");
+        check(energyPixels>5,@"stronger orange or red energy is present");
+        check(image.size.width+4<=115 && image.size.height==20,@"battery remains compact");
         __block NSColor *background;
         [appearance performAsCurrentDrawingAppearance:^{ background=[NSColor.windowBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace]; }];
         NSImage *preview=[NSImage imageWithSize:image.size flipped:NO drawingHandler:^BOOL(NSRect rect) {

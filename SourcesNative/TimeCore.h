@@ -1,0 +1,42 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+NSDictionary *ATDefaultPreferences(void);
+BOOL ATPreferencesValid(NSDictionary *p);
+NSString *ATClock(NSDate *date, NSCalendar *calendar);
+
+@interface ATDay : NSObject
+@property NSDate *start;
+@property NSDate *end;
+@property NSDate *nextStart;
+@property NSDate *now;
+@property NSInteger preparationMinutes;
+@property(readonly) NSTimeInterval duration;
+@property(readonly) NSTimeInterval remaining;
+@property(readonly) double fraction;
+@property(readonly) BOOL active;
+@property(readonly) BOOL preparing;
+@property(readonly) NSInteger minutes;
+@property(readonly) NSString *windowID;
+@property(readonly) NSString *compactLabel;
+@property(readonly) NSString *durationLabel;
+@property(readonly) NSArray<NSDictionary *> *blocks;
++ (instancetype)at:(NSDate *)now preferences:(NSDictionary *)p calendar:(NSCalendar *)calendar;
+@end
+
+@interface ATMilestones : NSObject
+@property NSString *windowID;
+@property NSMutableSet<NSString *> *consumed;
+@property BOOL primed;
+- (instancetype)initWithSaved:(nullable NSDictionary *)saved;
+- (NSDictionary *)saved;
+- (nullable NSString *)evaluate:(ATDay *)day preferences:(NSDictionary *)p canPresent:(BOOL)eligible;
+@end
+
+@interface ATPresence : NSObject
+@property(nullable) NSDate *awaySince;
+@property(nullable) NSDate *lastNotice;
+- (void)suspend:(NSDate *)now;
+- (BOOL)update:(NSDate *)now idle:(double)idle suspended:(BOOL)suspended preferences:(NSDictionary *)p;
+@end
+NS_ASSUME_NONNULL_END

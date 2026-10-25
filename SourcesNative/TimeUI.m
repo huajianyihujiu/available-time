@@ -1,0 +1,287 @@
+#import "TimeUI.h"
+#import <QuartzCore/QuartzCore.h>
+
+NSColor *ATAccent(void) { return [NSColor colorWithSRGBRed:0.31 green:0.57 blue:0.49 alpha:1]; }
+@implementation ATCanvas
+- (BOOL)isFlipped { return YES; }
+@end
+@implementation ATPanel
+- (BOOL)canBecomeKeyWindow { return self.acceptsKeyboard; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+NSTextField *ATLabel(NSView *parent, NSString *text, NSRect frame, CGFloat size, NSColor *color, NSFontWeight weight) {
+    NSTextField *field=[NSTextField labelWithString:text]; field.frame=frame;
+    field.font=[NSFont systemFontOfSize:size weight:weight]; field.textColor=color;
+    field.lineBreakMode=NSLineBreakByWordWrapping; field.maximumNumberOfLines=0;
+    [parent addSubview:field]; return field;
+}
+NSButton *ATButton(NSView *parent, NSString *title, NSRect frame, id target, SEL action) {
+    NSButton *button=[NSButton buttonWithTitle:title target:target action:action];
+    button.frame=frame; button.bezelStyle=NSBezelStyleRounded; button.font=[NSFont systemFontOfSize:12];
+    [parent addSubview:button]; return button;
+}
+NSVisualEffectView *ATMaterial(NSSize size) {
+    NSVisualEffectView *v=[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0,0,size.width,size.height)];
+    v.material=NSVisualEffectMaterialPopover; v.blendingMode=NSVisualEffectBlendingModeBehindWindow;
+    v.state=NSVisualEffectStateActive; v.wantsLayer=YES; v.layer.cornerRadius=18; v.layer.masksToBounds=YES;
+    return v;
+}
+NSImage *ATBatteryImage(ATDay *day) {
+    NSImage *image=[NSImage imageWithSize:NSMakeSize(68,20) flipped:NO drawingHandler:^BOOL(NSRect unused) {
+        NSRect rect=NSMakeRect(1,2.5,62,15);
+        [[NSColor.blackColor colorWithAlphaComponent:0.65] setStroke];
+        NSBezierPath *outline=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:3 yRadius:3]; outline.lineWidth=1; [outline stroke];
+        [[NSColor.blackColor colorWithAlphaComponent:0.65] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(64.5,7,2,6) xRadius:1 yRadius:1] fill];
+        NSRect interior=NSInsetRect(rect,2,2);
+        [NSGraphicsContext saveGraphicsState];
+        [[NSBezierPath bezierPathWithRoundedRect:interior xRadius:1 yRadius:1] addClip];
+        [[NSColor.blackColor colorWithAlphaComponent:0.22] setFill];
+        NSRectFill(NSMakeRect(NSMaxX(interior)-interior.size.width*day.fraction,interior.origin.y,interior.size.width*day.fraction,interior.size.height));
+        [NSGraphicsContext restoreGraphicsState];
+        NSDictionary *a=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:NSColor.blackColor};
+        NSSize s=[day.compactLabel sizeWithAttributes:a];
+        [day.compactLabel drawAtPoint:NSMakePoint(NSMidX(rect)-s.width/2,10-s.height/2) withAttributes:a];
+        return YES;
+    }];
+    image.template=YES; image.accessibilityDescription=day.durationLabel; return image;
+}
+@implementation ATGridView
+- (BOOL)isFlipped { return YES; }
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSString *)accessibilityRole { return NSAccessibilityImageRole; }
+- (NSString *)accessibilityLabel { return [NSString stringWithFormat:@"时间方格，每格30分钟，%@，亮色为剩余时间",self.day.durationLabel]; }
+- (void)drawRect:(NSRect)dirty {
+    CGFloat gap=5, width=(self.bounds.size.width-gap*9)/10;
+    NSInteger index=0;
+    for (NSDictionary *block in self.day.blocks) {
+        NSRect rect=NSMakeRect((index%10)*(width+gap),(index/10)*26,width,21);
+        NSBezierPath *shape=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:3 yRadius:3];
+        [[NSColor.labelColor colorWithAlphaComponent:0.09] setFill]; [shape fill];
+        [NSGraphicsContext saveGraphicsState]; [shape addClip]; [ATAccent() setFill];
+        double fraction=[block[@"fraction"] doubleValue];
+        NSRectFill(NSMakeRect(NSMaxX(rect)-width*fraction,rect.origin.y,width*fraction,rect.size.height));
+        [NSGraphicsContext restoreGraphicsState]; index++;
+    }
+}
+@end
+
+static const CGFloat ATLinePadding=10;
+static const CGFloat ATFlowReach=56;
+static const CFTimeInterval ATFlowDuration=1.6;
+
+// Matching path topology lets Core Animation morph a connected liquid front.
+static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL upper) {
+    CGFloat radius=height/2+1.4, half=height/2;
+    CGFloat crest[]={0.35,1.2,0.55}, trough[]={0.8,0.35,1.15}, nose[]={6.0,6.7,6.3};
+    phase%=3;
+    CGMutablePathRef path=CGPathCreateMutable();
+    if (ribbon) {
+        CGFloat sign=upper ? 1 : -1;
+        CGPathMoveToPoint(path,NULL,0.7,radius+sign*0.15);
+        CGPathAddCurveToPoint(path,NULL,2.0,radius+sign*(half*0.4+crest[phase]*0.45),
+                             4.7,radius+sign*(half*0.65+trough[phase]*0.3),
+                             nose[phase]-0.4,radius+sign*0.12);
+    } else {
+        CGPathMoveToPoint(path,NULL,0,radius+half);
+        CGPathAddCurveToPoint(path,NULL,1,radius+half,3.2,radius+half+crest[phase],5,radius+half+crest[phase]*0.55);
+        CGPathAddCurveToPoint(path,NULL,6.4,radius+half+crest[phase]*0.35,nose[phase],radius+0.8,nose[phase],radius+0.1);
+        CGPathAddCurveToPoint(path,NULL,nose[phase],radius-0.8,6,radius-half-trough[phase]*0.45,4.6,radius-half-trough[phase]*0.55);
+        CGPathAddCurveToPoint(path,NULL,2.6,radius-half-trough[phase],1,radius-half,0,radius-half);
+        CGPathCloseSubpath(path);
+    }
+    return path;
+}
+
+@interface ATProgressLineView : NSView
+@property CALayer *track;
+@property CALayer *progress;
+@property CALayer *flowBand;
+@property NSArray<CAGradientLayer *> *flows;
+@property CAShapeLayer *waterFront;
+@property NSArray<CAShapeLayer *> *waterRibbons;
+@property CGFloat lineHeight;
+@property(nonatomic) BOOL motionEnabled;
+- (void)layoutWidth:(CGFloat)width progress:(CGFloat)progress height:(CGFloat)height scale:(CGFloat)scale;
+@end
+
+@implementation ATProgressLineView
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self=[super initWithFrame:frame])) {
+        self.wantsLayer=YES; self.layer.masksToBounds=YES;
+        NSColor *orange=[NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:1];
+        NSColor *gold=[NSColor colorWithSRGBRed:1 green:0.84 blue:0.4 alpha:1];
+        _track=[CALayer layer]; _track.backgroundColor=[orange colorWithAlphaComponent:0.12].CGColor;
+        _progress=[CALayer layer]; _progress.backgroundColor=orange.CGColor; _progress.masksToBounds=YES;
+        _flowBand=[CALayer layer]; _flowBand.masksToBounds=YES;
+        [self.layer addSublayer:_track]; [self.layer addSublayer:_progress]; [_progress addSublayer:_flowBand];
+        NSMutableArray *flows=[NSMutableArray new];
+        for (NSUInteger i=0;i<2;i++) {
+            CAGradientLayer *flow=[CAGradientLayer layer];
+            flow.startPoint=CGPointMake(0,0.5); flow.endPoint=CGPointMake(1,0.5);
+            flow.colors=@[(id)[gold colorWithAlphaComponent:0].CGColor,(id)gold.CGColor,(id)[gold colorWithAlphaComponent:0].CGColor];
+            flow.locations=@[@0,@0.65,@1]; flow.opacity=0;
+            [_flowBand addSublayer:flow]; [flows addObject:flow];
+        }
+        _flows=[flows copy];
+        _waterFront=[CAShapeLayer layer]; _waterFront.fillColor=orange.CGColor; _waterFront.opacity=0;
+        [self.layer addSublayer:_waterFront];
+        NSMutableArray *ribbons=[NSMutableArray new];
+        for (NSUInteger i=0;i<2;i++) {
+            CAShapeLayer *ribbon=[CAShapeLayer layer]; ribbon.fillColor=NULL; ribbon.strokeColor=gold.CGColor;
+            ribbon.lineWidth=0.65; ribbon.lineCap=kCALineCapRound; ribbon.opacity=0;
+            [self.layer addSublayer:ribbon]; [ribbons addObject:ribbon];
+        }
+        _waterRibbons=[ribbons copy];
+    }
+    return self;
+}
+- (void)layoutWidth:(CGFloat)width progress:(CGFloat)progress height:(CGFloat)height scale:(CGFloat)scale {
+    if (self.lineHeight!=height) self.motionEnabled=NO;
+    self.lineHeight=height;
+    self.track.frame=CGRectMake(0,ATLinePadding,width,height);
+    self.progress.frame=CGRectMake(0,ATLinePadding,progress,height);
+    // Keep the first four points static even when the day's progress is still tiny.
+    CGFloat flowStart=MAX(4,progress-ATFlowReach);
+    self.flowBand.frame=CGRectMake(flowStart,0,MAX(0,progress-flowStart),height);
+    for (CAGradientLayer *flow in self.flows) { flow.frame=CGRectMake(0,0,16,height); flow.contentsScale=scale; }
+    CGFloat radius=height/2+1.4;
+    CGRect frontFrame=CGRectMake(progress-4,ATLinePadding+height/2-radius,7,radius*2);
+    self.waterFront.frame=frontFrame;
+    CGPathRef path=ATWaterPath(height,0,NO,NO); self.waterFront.path=path; CGPathRelease(path);
+    for (NSUInteger i=0;i<self.waterRibbons.count;i++) {
+        CAShapeLayer *ribbon=self.waterRibbons[i]; ribbon.frame=frontFrame;
+        path=ATWaterPath(height,0,YES,i==0); ribbon.path=path; CGPathRelease(path); ribbon.contentsScale=scale;
+    }
+    for (CALayer *layer in @[self.track,self.progress,self.flowBand,self.waterFront]) layer.contentsScale=scale;
+}
+- (void)setMotionEnabled:(BOOL)enabled {
+    if (_motionEnabled==enabled) return;
+    _motionEnabled=enabled;
+    if (!enabled) {
+        for (CALayer *flow in self.flows) [flow removeAllAnimations];
+        [self.waterFront removeAllAnimations]; self.waterFront.opacity=0;
+        for (CALayer *ribbon in self.waterRibbons) [ribbon removeAllAnimations];
+        return;
+    }
+    CFTimeInterval start=CACurrentMediaTime();
+    CAMediaTimingFunction *ease=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    for (NSUInteger i=0;i<self.flows.count;i++) {
+        CABasicAnimation *travel=[CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
+        travel.fromValue=@(-16); travel.toValue=@(ATFlowReach); travel.duration=ATFlowDuration;
+        CAKeyframeAnimation *light=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        light.values=@[@0,@0.3,@0.25,@0]; light.keyTimes=@[@0,@0.2,@0.78,@1]; light.duration=ATFlowDuration;
+        CAAnimationGroup *flow=[CAAnimationGroup animation]; flow.animations=@[travel,light];
+        flow.duration=ATFlowDuration; flow.repeatCount=HUGE_VALF; flow.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+        flow.beginTime=[self.flows[i] convertTime:start fromLayer:nil]-i*ATFlowDuration/2;
+        [self.flows[i] addAnimation:flow forKey:@"rightwardFlow"];
+    }
+    NSMutableArray *paths=[NSMutableArray new];
+    for (NSUInteger phase=0;phase<4;phase++) [paths addObject:CFBridgingRelease(ATWaterPath(self.lineHeight,phase%3,NO,NO))];
+    CAKeyframeAnimation *surge=[CAKeyframeAnimation animationWithKeyPath:@"path"];
+    surge.values=paths; surge.keyTimes=@[@0,@0.33,@0.67,@1]; surge.timingFunctions=@[ease,ease,ease];
+    surge.duration=0.9; surge.repeatCount=HUGE_VALF; surge.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+    surge.beginTime=[self.waterFront convertTime:start fromLayer:nil];
+    self.waterFront.opacity=1; [self.waterFront addAnimation:surge forKey:@"waterSurge"];
+    for (NSUInteger i=0;i<self.waterRibbons.count;i++) {
+        NSMutableArray *ribbonPaths=[NSMutableArray new];
+        for (NSUInteger phase=0;phase<4;phase++) [ribbonPaths addObject:CFBridgingRelease(ATWaterPath(self.lineHeight,phase%3,YES,i==0))];
+        CAKeyframeAnimation *ripple=[CAKeyframeAnimation animationWithKeyPath:@"path"];
+        ripple.values=ribbonPaths; ripple.keyTimes=surge.keyTimes; ripple.timingFunctions=surge.timingFunctions; ripple.duration=0.9;
+        CAKeyframeAnimation *light=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        light.values=@[@0.25,@0.72,@0.4,@0.25]; light.keyTimes=surge.keyTimes; light.duration=0.9;
+        CAAnimationGroup *ribbon=[CAAnimationGroup animation]; ribbon.animations=@[ripple,light];
+        ribbon.duration=0.9; ribbon.repeatCount=HUGE_VALF; ribbon.preferredFrameRateRange=surge.preferredFrameRateRange;
+        ribbon.beginTime=[self.waterRibbons[i] convertTime:start fromLayer:nil]-i*0.45;
+        [self.waterRibbons[i] addAnimation:ribbon forKey:@"waterRibbon"];
+    }
+}
+@end
+
+@interface ATLineController ()
+@property NSMutableDictionary<NSNumber *,NSPanel *> *windows;
+@end
+@implementation ATLineController
+- (instancetype)init { if ((self=[super init])) _windows=[NSMutableDictionary new]; return self; }
+- (void)update:(ATDay *)day preferences:(NSDictionary *)p suspended:(BOOL)suspended {
+    if (![p[@"topLine"] boolValue] || !day.active || suspended) { [self hide]; return; }
+    NSMutableSet *ids=[NSMutableSet new];
+    for (NSScreen *screen in NSScreen.screens) {
+        NSNumber *identifier=screen.deviceDescription[@"NSScreenNumber"]; [ids addObject:identifier];
+        NSPanel *panel=self.windows[identifier];
+        if (!panel) {
+            panel=[[ATPanel alloc] initWithContentRect:NSZeroRect styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+            panel.title=@"余时顶部进度线"; panel.opaque=NO; panel.backgroundColor=NSColor.clearColor; panel.hasShadow=NO;
+            panel.ignoresMouseEvents=YES; panel.hidesOnDeactivate=NO; panel.releasedWhenClosed=NO;
+            panel.level=NSStatusWindowLevel;
+            panel.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorCanJoinAllApplications;
+            panel.contentView=[[ATProgressLineView alloc] initWithFrame:NSZeroRect]; self.windows[identifier]=panel;
+        }
+        CGFloat scale=screen.backingScaleFactor, height=MAX(1/scale,[p[@"thickness"] doubleValue]);
+        CGFloat inset=MAX(MAX(NSStatusBar.systemStatusBar.thickness,screen.safeAreaInsets.top),NSMaxY(screen.frame)-NSMaxY(screen.visibleFrame));
+        NSRect frame=NSMakeRect(screen.frame.origin.x,NSMaxY(screen.frame)-inset-height-ATLinePadding,screen.frame.size.width,height+ATLinePadding*2);
+        if (!NSEqualRects(panel.frame,frame)) [panel setFrame:frame display:NO];
+        CGFloat width=round(frame.size.width*(1-day.fraction)*scale)/scale;
+        [CATransaction begin]; [CATransaction setDisableActions:YES];
+        ATProgressLineView *view=(ATProgressLineView *)panel.contentView;
+        [view layoutWidth:frame.size.width progress:width height:height scale:scale];
+        view.motionEnabled=width>=8 && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+        [CATransaction commit];
+        if (!panel.visible) [panel orderFrontRegardless];
+    }
+    for (NSNumber *identifier in self.windows.allKeys) if (![ids containsObject:identifier]) {
+        ((ATProgressLineView *)self.windows[identifier].contentView).motionEnabled=NO;
+        [self.windows[identifier] close]; [self.windows removeObjectForKey:identifier];
+    }
+}
+- (void)hide {
+    for (NSPanel *panel in self.windows.allValues) {
+        ((ATProgressLineView *)panel.contentView).motionEnabled=NO;
+        [panel orderOut:nil];
+    }
+}
+- (NSArray<NSDictionary *> *)diagnostics {
+    NSMutableArray *result=[NSMutableArray new];
+    for (NSNumber *identifier in self.windows) {
+        NSPanel *panel=self.windows[identifier];
+        ATProgressLineView *view=(ATProgressLineView *)panel.contentView;
+        NSMutableArray *flowOffsets=[NSMutableArray new], *flowOpacities=[NSMutableArray new], *flowAnimations=[NSMutableArray new];
+        for (CALayer *flow in view.flows) {
+            [flowOffsets addObject:@(flow.presentationLayer.transform.m41)];
+            [flowOpacities addObject:@(flow.presentationLayer.opacity)];
+            [flowAnimations addObject:flow.animationKeys ?: @[]];
+        }
+        CAShapeLayer *front=(CAShapeLayer *)view.waterFront.presentationLayer;
+        NSMutableArray *ribbonOpacities=[NSMutableArray new], *ribbonAnimations=[NSMutableArray new];
+        for (CAShapeLayer *ribbon in view.waterRibbons) {
+            [ribbonOpacities addObject:@(ribbon.presentationLayer.opacity)];
+            [ribbonAnimations addObject:ribbon.animationKeys ?: @[]];
+        }
+        [result addObject:@{@"display":identifier,@"visible":@(panel.visible),@"ignoresMouse":@(panel.ignoresMouseEvents),
+            @"frame":NSStringFromRect(panel.frame),@"progressFrame":NSStringFromRect(view.progress.frame),
+            @"progressFraction":@(view.bounds.size.width>0 ? view.progress.bounds.size.width/view.bounds.size.width : 0),
+            @"direction":@"left-to-right-growth",@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
+            @"motionEnabled":@(view.motionEnabled),@"reduceMotion":@(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
+            @"flowOffsets":flowOffsets,@"flowOpacities":flowOpacities,@"flowAnimations":flowAnimations,
+            @"waterFrame":NSStringFromRect(view.waterFront.frame),@"waterOpacity":@(front.opacity),
+            @"waterPathBounds":NSStringFromRect(front.path ? CGPathGetBoundingBox(front.path) : CGRectZero),
+            @"waterAnimations":view.waterFront.animationKeys ?: @[],@"ribbonOpacities":ribbonOpacities,@"ribbonAnimations":ribbonAnimations}];
+    }
+    return result;
+}
+@end
+
+void ATMakeIcon(NSString *destination) {
+    NSImage *image=[NSImage imageWithSize:NSMakeSize(512,512) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        [[NSColor colorWithSRGBRed:0.17 green:0.36 blue:0.31 alpha:1] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(30,30,452,452) xRadius:102 yRadius:102] fill];
+        [[NSColor.whiteColor colorWithAlphaComponent:0.9] setStroke];
+        NSBezierPath *body=[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(115,175,265,162) xRadius:28 yRadius:28]; body.lineWidth=14; [body stroke];
+        [NSColor.whiteColor setFill]; [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(396,225,14,62) xRadius:7 yRadius:7] fill];
+        [[NSColor colorWithSRGBRed:0.72 green:0.88 blue:0.78 alpha:1] setFill];
+        for (NSInteger x=224;x<=314;x+=45) [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x,199,32,114) xRadius:8 yRadius:8] fill];
+        return YES;
+    }];
+    NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+    [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:destination atomically:YES];
+}

@@ -1,0 +1,27 @@
+#import <Cocoa/Cocoa.h>
+#import "TimeCore.h"
+
+NSColor *ATAccent(void);
+NSImage *ATBatteryImage(ATDay *day);
+
+@interface ATGridView : NSView
+@property ATDay *day;
+@end
+
+@interface ATCanvas : NSView
+@end
+
+@interface ATPanel : NSPanel
+@property BOOL acceptsKeyboard;
+@end
+
+@interface ATLineController : NSObject
+- (void)update:(ATDay *)day preferences:(NSDictionary *)preferences suspended:(BOOL)suspended;
+- (void)hide;
+- (NSArray<NSDictionary *> *)diagnostics;
+@end
+
+NSTextField *ATLabel(NSView *parent, NSString *text, NSRect frame, CGFloat size, NSColor *color, NSFontWeight weight);
+NSButton *ATButton(NSView *parent, NSString *title, NSRect frame, id target, SEL action);
+NSVisualEffectView *ATMaterial(NSSize size);
+void ATMakeIcon(NSString *destination);

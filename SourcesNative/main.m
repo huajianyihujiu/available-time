@@ -109,11 +109,13 @@
     if (returned) [self.defaults setObject:self.presence.lastNotice forKey:@"lastReturnNotice"];
     BOOL changed=!self.day || current.minutes!=self.day.minutes || ![current.windowID isEqual:self.day.windowID] || current.preparing!=self.day.preparing;
     self.day=current;
-    NSString *key=[NSString stringWithFormat:@"%@-%@-%ld",current.percentageLabel,current.compactLabel,(NSInteger)(current.fraction*58)];
+    NSTimeInterval statusRemaining=current.active ? current.remaining : current.restRemaining;
+    double statusFraction=current.active ? current.fraction : current.restFraction;
+    NSString *key=[NSString stringWithFormat:@"%@-%ld-%ld-%@",ATStatusLabel(current),(NSInteger)ceil(statusRemaining/60),(NSInteger)(statusFraction*100),self.status.button.effectiveAppearance.name];
     if (![key isEqual:self.lastBattery]) {
-        self.status.button.image=ATStatusImage(current);
+        self.status.button.image=ATStatusImage(current,self.status.button.effectiveAppearance);
         self.status.length=self.status.button.image.size.width+4;
-        self.status.button.toolTip=[NSString stringWithFormat:@"余时 · %@ · %@",current.active ? [NSString stringWithFormat:@"剩余 %@ · %@",current.percentageLabel,current.durationLabel] : current.durationLabel,current.active ? [NSString stringWithFormat:@"%@ 入睡",[self clock:current.end]] : [NSString stringWithFormat:@"%@ 开始",[self clock:current.nextStart]]];
+        self.status.button.toolTip=[NSString stringWithFormat:@"余时 · %@ · %@",ATStatusDescription(current),current.active ? [NSString stringWithFormat:@"%@ 入睡",[self clock:current.end]] : [NSString stringWithFormat:@"%@ 起床",[self clock:current.nextStart]]];
         self.status.button.accessibilityLabel=self.status.button.toolTip;
         self.lastBattery=key;
     }
@@ -139,7 +141,8 @@
     NSDictionary *d=@{@"version":NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"unknown",@"preview":@(self.previewDate!=nil),@"label":self.day.compactLabel,
         @"clock":[[NSISO8601DateFormatter new] stringFromDate:self.now],@"remainingSeconds":@(self.day.remaining),
         @"fraction":@(self.day.fraction),@"restFraction":@(self.day.restFraction),@"restRemainingSeconds":@(self.day.restRemaining),
-        @"statusLabel":ATStatusLabel(self.day),@"statusItemLength":@(self.status.length),@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
+        @"statusLabel":ATStatusLabel(self.day),@"statusItemLength":@(self.status.length),@"statusIsTemplate":@(self.status.button.image.template),
+        @"statusAppearance":self.status.button.effectiveAppearance.name,@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
         @"lowResource":@(self.day.lowResource),@"blocks":@(self.day.blocks.count),@"preferences":self.preferences,
         @"suspended":@(self.suspended),@"idleSeconds":@(isfinite(idle)?idle:0),@"panelVisible":@(self.panel.visible),
         @"automatic":@(self.automatic),@"editing":@(self.editing),@"panelKey":@(self.panel.keyWindow),@"panelFrame":NSStringFromRect(self.panel.frame),
@@ -328,8 +331,10 @@
     NSBitmapImageRep *rep=[v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
     [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:self.renderPath atomically:YES];
     NSImage *assignedImage=self.status.button.image;
+    __block NSColor *background;
+    [self.status.button.effectiveAppearance performAsCurrentDrawingAppearance:^{ background=[NSColor.windowBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace]; }];
     NSImage *statusPreview=[NSImage imageWithSize:assignedImage.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
-        [NSColor.whiteColor setFill]; NSRectFill(rect); [assignedImage drawInRect:rect]; return YES;
+        [background setFill]; NSRectFill(rect); [assignedImage drawInRect:rect]; return YES;
     }];
     NSBitmapImageRep *battery=[NSBitmapImageRep imageRepWithData:statusPreview.TIFFRepresentation];
     [[battery representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[self.renderPath stringByAppendingString:@".status.png"] atomically:YES];

@@ -18,6 +18,8 @@ NSString *ATClock(NSDate *date, NSCalendar *calendar);
 @property(readonly) NSTimeInterval restRemaining;
 @property(readonly) double restFraction;
 @property(readonly) NSString *hourLabel;
+@property(readonly) NSString *statusHourLabel;
+@property(readonly) NSString *statusPercentageLabel;
 @property(readonly) NSString *percentageLabel;
 @property(readonly) BOOL lowResource;
 @property(readonly) BOOL active;

@@ -49,6 +49,14 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
     if (!self.active) return @"休息";
     return self.fraction<0.01 ? @"<1%" : [NSString stringWithFormat:@"%.0f%%",floor(self.fraction*100)];
 }
+- (NSString *)statusHourLabel {
+    if (self.active) return self.hourLabel;
+    return self.restRemaining<360 ? @">-0.1H" : [NSString stringWithFormat:@"-%.1fH",self.restRemaining/3600];
+}
+- (NSString *)statusPercentageLabel {
+    if (self.active) return self.percentageLabel;
+    return self.restFraction<0.01 ? @">-1%" : [NSString stringWithFormat:@"-%.0f%%",floor(self.restFraction*100)];
+}
 - (BOOL)lowResource { return self.active && self.remaining<=self.duration*0.1; }
 - (BOOL)preparing { return self.active && self.remaining<=self.preparationMinutes*60; }
 - (NSInteger)minutes { return (NSInteger)ceil(self.remaining/60); }

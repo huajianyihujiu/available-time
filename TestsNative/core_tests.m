@@ -78,6 +78,12 @@ static void restAndHourTests(void) {
     check(spring.restDuration==28800 && spring.restRemaining==16200,@"spring rest uses real elapsed seconds");
     ATDay *fall=[ATDay at:date(@"2026-11-01T03:30:00-05:00") preferences:p calendar:calendar(@"America/New_York")];
     check(fall.restDuration==36000 && fall.restRemaining==16200,@"fall rest uses real elapsed seconds");
+    check([day(@"18:30",p).statusHourLabel isEqual:@"4.5H"] && [day(@"18:30",p).statusPercentageLabel isEqual:@"30%"],@"waking status stays positive");
+    check([bed.statusHourLabel isEqual:@"-9.0H"] && [bed.statusPercentageLabel isEqual:@"-100%"],@"rest starts with negative remaining values");
+    check([day(@"03:30",p).statusHourLabel isEqual:@"-4.5H"] && [day(@"03:30",p).statusPercentageLabel isEqual:@"-50%"],@"rest midpoint has negative half remainder");
+    check([last.statusHourLabel isEqual:@">-0.1H"] && [last.statusPercentageLabel isEqual:@">-1%"],@"tiny negative remainder uses truthful bounds instead of negative zero");
+    check([day(@"08:00",p).statusHourLabel isEqual:@"15.0H"] && [day(@"08:00",p).statusPercentageLabel isEqual:@"100%"],@"wake resets signed status to positive values");
+    check([n.statusHourLabel isEqual:@"-7.0H"] && [n.statusPercentageLabel isEqual:@"-87%"],@"negative status follows custom overnight rest");
 }
 static void milestoneTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];

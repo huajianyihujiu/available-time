@@ -27,29 +27,39 @@ NSVisualEffectView *ATMaterial(NSSize size) {
     return v;
 }
 NSString *ATStatusLabel(ATDay *day) {
-    return day.active ? [NSString stringWithFormat:@"%@ · %@",day.hourLabel,day.percentageLabel] : @"休息";
+    return [NSString stringWithFormat:@"%@ · %@",day.statusHourLabel,day.statusPercentageLabel];
 }
-NSImage *ATStatusImage(ATDay *day) {
+NSString *ATStatusDescription(ATDay *day) {
+    if (day.active) return [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel];
+    NSInteger minutes=(NSInteger)ceil(day.restRemaining/60);
+    return [NSString stringWithFormat:@"休息余量 %@，距起床 %ld 小时 %ld 分钟",day.statusPercentageLabel,minutes/60,minutes%60];
+}
+NSImage *ATStatusImage(ATDay *day, NSAppearance *appearance) {
     NSString *label=ATStatusLabel(day);
-    NSDictionary *attributes=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:NSColor.blackColor};
+    __block NSColor *foreground;
+    [appearance performAsCurrentDrawingAppearance:^{ foreground=[NSColor.labelColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace]; }];
+    NSColor *energy=day.active ? [NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:0.24]
+        : [NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:0.24];
+    CGFloat fraction=day.active ? day.fraction : day.restFraction;
+    NSDictionary *attributes=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:foreground};
     NSSize textSize=[label sizeWithAttributes:attributes];
     CGFloat bodyWidth=ceil(MAX(48,textSize.width+10));
     NSImage *image=[NSImage imageWithSize:NSMakeSize(bodyWidth+6,20) flipped:NO drawingHandler:^BOOL(NSRect rect) {
         NSRect body=NSMakeRect(1,2.5,bodyWidth,15);
-        [[NSColor.blackColor colorWithAlphaComponent:0.65] setStroke];
+        [[foreground colorWithAlphaComponent:0.65] setStroke];
         NSBezierPath *outline=[NSBezierPath bezierPathWithRoundedRect:body xRadius:3 yRadius:3]; outline.lineWidth=1; [outline stroke];
-        [[NSColor.blackColor colorWithAlphaComponent:0.65] setFill];
+        [[foreground colorWithAlphaComponent:0.65] setFill];
         [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(bodyWidth+2.5,7,2,6) xRadius:1 yRadius:1] fill];
         NSRect interior=NSInsetRect(body,2,2);
         [NSGraphicsContext saveGraphicsState];
         [[NSBezierPath bezierPathWithRoundedRect:interior xRadius:1 yRadius:1] addClip];
-        [[NSColor.blackColor colorWithAlphaComponent:0.18] setFill];
-        NSRectFill(NSMakeRect(interior.origin.x,interior.origin.y,interior.size.width*day.fraction,interior.size.height));
+        [energy setFill];
+        NSRectFill(NSMakeRect(interior.origin.x,interior.origin.y,interior.size.width*fraction,interior.size.height));
         [NSGraphicsContext restoreGraphicsState];
         [label drawAtPoint:NSMakePoint(NSMidX(body)-textSize.width/2,10-textSize.height/2) withAttributes:attributes];
         return YES;
     }];
-    image.template=YES; image.accessibilityDescription=day.active ? [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel] : day.durationLabel; return image;
+    image.template=NO; image.accessibilityDescription=ATStatusDescription(day); return image;
 }
 @implementation ATGridView
 - (BOOL)isFlipped { return YES; }

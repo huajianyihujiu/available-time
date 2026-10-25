@@ -4,11 +4,43 @@
 static NSInteger checks=0;
 static void check(BOOL ok, NSString *label) { checks++; if (!ok) { fprintf(stderr,"FAIL: %s\n",label.UTF8String); exit(1); } }
 static BOOL empty(NSArray *groups) { for (NSArray *a in groups) if (a.count) return NO; return YES; }
+static void statusImageTests(NSDictionary *prefs, NSCalendar *cal, NSString *output) {
+    NSArray *themes=@[@[@"light",NSAppearanceNameAqua],@[@"dark",NSAppearanceNameDarkAqua]];
+    for (NSArray *theme in themes) for (NSNumber *resting in @[@NO,@YES]) {
+        BOOL rest=resting.boolValue, dark=[theme[0] isEqual:@"dark"];
+        NSString *clock=rest ? @"03:30" : @"18:30";
+        NSDate *date=[[NSISO8601DateFormatter new] dateFromString:[NSString stringWithFormat:@"2026-10-25T%@:00+08:00",clock]];
+        ATDay *day=[ATDay at:date preferences:prefs calendar:cal];
+        NSAppearance *appearance=[NSAppearance appearanceNamed:theme[1]];
+        NSImage *image=ATStatusImage(day,appearance);
+        check(!image.template,@"battery retains its fill color");
+        NSBitmapImageRep *raw=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+        NSInteger textPixels=0, energyPixels=0;
+        for (NSInteger y=0;y<raw.pixelsHigh;y++) for (NSInteger x=0;x<raw.pixelsWide;x++) {
+            NSColor *c=[[raw colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            double r=c.redComponent,g=c.greenComponent,b=c.blueComponent,a=c.alphaComponent;
+            if (a>0.8 && fabs(r-g)<0.02 && fabs(g-b)<0.02 && (dark ? r>0.85 : r<0.15)) textPixels++;
+            if (a>0.1 && a<0.4 && r-g>0.2 && (rest ? fabs(g-b)<0.1 : g-b>0.2)) energyPixels++;
+        }
+        check(textPixels>5,@"battery text contrasts in both native appearances");
+        check(energyPixels>5,@"pale orange or red energy is present");
+        check(image.size.width+4<=115 && image.size.height==20,@"signed battery remains compact");
+        __block NSColor *background;
+        [appearance performAsCurrentDrawingAppearance:^{ background=[NSColor.windowBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace]; }];
+        NSImage *preview=[NSImage imageWithSize:image.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+            [background setFill]; NSRectFill(rect); [image drawInRect:rect]; return YES;
+        }];
+        NSBitmapImageRep *render=[NSBitmapImageRep imageRepWithData:preview.TIFFRepresentation];
+        NSString *path=[NSString stringWithFormat:@"%@.%@-%@.png",output,theme[0],rest ? @"rest" : @"active"];
+        [[render representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+    }
+}
 int main(int argc, const char *argv[]) { @autoreleasepool {
     NSString *output=argc>1 ? @(argv[1]) : @".build/native/line-transition-samples.json";
     NSApplication *app=NSApplication.sharedApplication; [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
     NSCalendar *cal=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian]; cal.timeZone=[NSTimeZone timeZoneWithName:@"Asia/Shanghai"];
     NSDictionary *prefs=ATDefaultPreferences(); ATLineController *line=[ATLineController new]; NSMutableArray *samples=[NSMutableArray new];
+    statusImageTests(prefs,cal,output);
     NSArray *cases=@[@[@"15:30",@NO,@0.5],@[@"23:00",@YES,@1],@[@"03:30",@YES,@0.5],@[@"08:00",@NO,@0],@[@"21:30",@NO,@0.9],@[@"23:00",@YES,@1],@[@"15:30",@NO,@0.5]];
     ATDay *current=nil;
     for (NSArray *sample in cases) {
@@ -39,5 +71,5 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     for (NSDictionary *d in [line diagnostics]) check([d[@"visible"] boolValue],@"resume restores line");
     [line hide];
     [[NSJSONSerialization dataWithJSONObject:samples options:NSJSONWritingPrettyPrinted error:nil] writeToFile:output atomically:YES];
-    printf("PASS: %ld real line-controller transition checks\n",(long)checks);
+    printf("PASS: %ld native status-image and line-controller checks\n",(long)checks);
 } return 0; }

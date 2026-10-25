@@ -56,7 +56,7 @@
     self.locked=[session[@"CGSSessionScreenIsLocked"] boolValue];
     self.inactive=session[(__bridge NSString *)kCGSessionOnConsoleKey] && ![session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue];
     self.line=[ATLineController new];
-    self.status=[NSStatusBar.systemStatusBar statusItemWithLength:98];
+    self.status=[NSStatusBar.systemStatusBar statusItemWithLength:48];
     self.status.button.target=self; self.status.button.action=@selector(toggle:);
     self.panel=[[ATPanel alloc] initWithContentRect:NSZeroRect styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     self.panel.title=@"余时 · 可用时间"; self.panel.backgroundColor=NSColor.clearColor;
@@ -111,7 +111,7 @@
     self.day=current;
     NSString *key=[NSString stringWithFormat:@"%@-%@-%ld",current.percentageLabel,current.compactLabel,(NSInteger)(current.fraction*58)];
     if (![key isEqual:self.lastBattery]) {
-        self.status.button.image=ATBatteryImage(current);
+        self.status.button.image=ATStatusImage(current);
         self.status.button.toolTip=[NSString stringWithFormat:@"余时 · %@ · %@",current.active ? [NSString stringWithFormat:@"剩余 %@ · %@",current.percentageLabel,current.durationLabel] : current.durationLabel,current.active ? [NSString stringWithFormat:@"%@ 入睡",[self clock:current.end]] : [NSString stringWithFormat:@"%@ 开始",[self clock:current.nextStart]]];
         self.status.button.accessibilityLabel=self.status.button.toolTip;
         self.lastBattery=key;

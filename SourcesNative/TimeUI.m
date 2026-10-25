@@ -27,26 +27,20 @@ NSVisualEffectView *ATMaterial(NSSize size) {
     return v;
 }
 NSString *ATStatusLabel(ATDay *day) {
-    return day.active ? [NSString stringWithFormat:@"%@  %@",day.compactLabel,day.percentageLabel] : @"休息";
+    return day.active ? [NSString stringWithFormat:@"%@\n%@",day.percentageLabel,day.compactLabel] : @"休息";
 }
-NSImage *ATBatteryImage(ATDay *day) {
-    const CGFloat bodyWidth=88;
-    NSString *label=ATStatusLabel(day);
-    NSImage *image=[NSImage imageWithSize:NSMakeSize(bodyWidth+6,20) flipped:NO drawingHandler:^BOOL(NSRect unused) {
-        NSRect rect=NSMakeRect(1,2.5,bodyWidth,15);
-        [[NSColor.blackColor colorWithAlphaComponent:0.65] setStroke];
-        NSBezierPath *outline=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:3 yRadius:3]; outline.lineWidth=1; [outline stroke];
-        [[NSColor.blackColor colorWithAlphaComponent:0.65] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(bodyWidth+2.5,7,2,6) xRadius:1 yRadius:1] fill];
-        NSRect interior=NSInsetRect(rect,2,2);
-        [NSGraphicsContext saveGraphicsState];
-        [[NSBezierPath bezierPathWithRoundedRect:interior xRadius:1 yRadius:1] addClip];
-        [[NSColor.blackColor colorWithAlphaComponent:0.22] setFill];
-        NSRectFill(NSMakeRect(NSMaxX(interior)-interior.size.width*day.fraction,interior.origin.y,interior.size.width*day.fraction,interior.size.height));
-        [NSGraphicsContext restoreGraphicsState];
-        NSDictionary *a=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:10.5 weight:NSFontWeightMedium],NSForegroundColorAttributeName:NSColor.blackColor};
-        NSSize s=[label sizeWithAttributes:a];
-        [label drawAtPoint:NSMakePoint(NSMidX(rect)-s.width/2,10-s.height/2) withAttributes:a];
+NSImage *ATStatusImage(ATDay *day) {
+    NSImage *image=[NSImage imageWithSize:NSMakeSize(44,22) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSDictionary *primary=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:NSColor.blackColor};
+        if (day.active) {
+            NSDictionary *secondary=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:9 weight:NSFontWeightRegular],NSForegroundColorAttributeName:[NSColor.blackColor colorWithAlphaComponent:0.85]};
+            NSSize percentage=[day.percentageLabel sizeWithAttributes:primary], duration=[day.compactLabel sizeWithAttributes:secondary];
+            [day.percentageLabel drawAtPoint:NSMakePoint(NSMidX(rect)-percentage.width/2,10) withAttributes:primary];
+            [day.compactLabel drawAtPoint:NSMakePoint(NSMidX(rect)-duration.width/2,0) withAttributes:secondary];
+        } else {
+            NSSize size=[@"休息" sizeWithAttributes:primary];
+            [@"休息" drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,NSMidY(rect)-size.height/2) withAttributes:primary];
+        }
         return YES;
     }];
     image.template=YES; image.accessibilityDescription=day.active ? [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel] : day.durationLabel; return image;

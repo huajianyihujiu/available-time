@@ -3,7 +3,7 @@
 
 NSColor *ATAccent(void);
 NSString *ATStatusLabel(ATDay *day);
-NSImage *ATBatteryImage(ATDay *day);
+NSImage *ATStatusImage(ATDay *day);
 
 @interface ATGridView : NSView
 @property ATDay *day;

@@ -56,7 +56,7 @@
     self.locked=[session[@"CGSSessionScreenIsLocked"] boolValue];
     self.inactive=session[(__bridge NSString *)kCGSessionOnConsoleKey] && ![session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue];
     self.line=[ATLineController new];
-    self.status=[NSStatusBar.systemStatusBar statusItemWithLength:72];
+    self.status=[NSStatusBar.systemStatusBar statusItemWithLength:98];
     self.status.button.target=self; self.status.button.action=@selector(toggle:);
     self.panel=[[ATPanel alloc] initWithContentRect:NSZeroRect styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     self.panel.title=@"余时 · 可用时间"; self.panel.backgroundColor=NSColor.clearColor;
@@ -137,7 +137,7 @@
     if (!self.diagnosticPath) return;
     NSDictionary *d=@{@"version":NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"unknown",@"preview":@(self.previewDate!=nil),@"label":self.day.compactLabel,
         @"clock":[[NSISO8601DateFormatter new] stringFromDate:self.now],@"remainingSeconds":@(self.day.remaining),
-        @"fraction":@(self.day.fraction),@"statusLabel":self.day.percentageLabel,@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
+        @"fraction":@(self.day.fraction),@"statusLabel":ATStatusLabel(self.day),@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
         @"lowResource":@(self.day.lowResource),@"blocks":@(self.day.blocks.count),@"preferences":self.preferences,
         @"suspended":@(self.suspended),@"idleSeconds":@(isfinite(idle)?idle:0),@"panelVisible":@(self.panel.visible),
         @"automatic":@(self.automatic),@"editing":@(self.editing),@"panelKey":@(self.panel.keyWindow),@"panelFrame":NSStringFromRect(self.panel.frame),

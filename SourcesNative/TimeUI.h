@@ -2,6 +2,7 @@
 #import "TimeCore.h"
 
 NSColor *ATAccent(void);
+NSString *ATStatusLabel(ATDay *day);
 NSImage *ATBatteryImage(ATDay *day);
 
 @interface ATGridView : NSView

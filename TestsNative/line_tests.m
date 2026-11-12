@@ -57,7 +57,15 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             check([d[@"resting"] boolValue]==rest && [d[@"visible"] boolValue],@"mode switches on the same controller");
             check(fabs([d[@"progressFraction"] doubleValue]-fraction)<0.001,@"correct period fraction");
             check(rest ? fabs(NSMaxX(frame)-screen.size.width)<0.01 : frame.origin.x==0,@"correct growth or consumption anchor");
-            check([d[@"red"] boolValue]==(rest || current.lowResource),@"period palette transitions");
+            check([d[@"red"] boolValue]==rest,@"solid red belongs to rest; waking time retains orange");
+            check([d[@"spectrumVisible"] boolValue]==current.lowResource,@"orange-red shimmer appears only below the waking threshold");
+            check([d[@"spectrumAnimations"] count]==((current.lowResource && [d[@"motionEnabled"] boolValue]) ? 1 : 0),@"shimmer starts and stops across threshold and period changes");
+            if (current.lowResource) {
+                NSArray *base=d[@"lineColor"];
+                check([base[0] doubleValue]>0.99 && [base[1] doubleValue]>0.55 && [base[2] doubleValue]<0.01,@"shimmer retains a fully visible orange base");
+                NSRect spectrum=NSRectFromString(d[@"spectrumFrame"]);
+                check(spectrum.origin.x==0 && spectrum.size.width==frame.size.width && spectrum.size.height==frame.size.height,@"shimmer is clipped to the accurate progress area");
+            }
             check([d[@"emphasized"] boolValue]==current.lowResource,@"only low waking resources enable stronger motion");
             if ([d[@"motionEnabled"] boolValue] && !rest) {
                 NSDictionary *normal=normalByDisplay[d[@"display"]];
@@ -80,18 +88,21 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         }
         [line update:current preferences:prefs suspended:NO];
         NSArray *repeated=[line diagnostics];
-        for (NSUInteger i=0;i<states.count;i++) check([states[i][@"waterAnimationStart"] isEqual:repeated[i][@"waterAnimationStart"]],@"ordinary refresh does not restart the motion loop");
+        for (NSUInteger i=0;i<states.count;i++) {
+            check([states[i][@"waterAnimationStart"] isEqual:repeated[i][@"waterAnimationStart"]],@"ordinary refresh does not restart the motion loop");
+            check([states[i][@"spectrumAnimationStart"] isEqual:repeated[i][@"spectrumAnimationStart"]],@"ordinary refresh preserves shimmer phase");
+        }
         [samples addObject:@{@"clock":sample[0],@"lines":states}];
     }
     current=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:@"2026-10-25T21:30:00+08:00"] preferences:prefs calendar:cal];
     [line update:current preferences:prefs suspended:NO];
     [line update:current preferences:prefs suspended:YES];
     [[NSJSONSerialization dataWithJSONObject:[line diagnostics] options:NSJSONWritingPrettyPrinted error:nil] writeToFile:[output stringByAppendingString:@".hidden.json"] atomically:YES];
-    for (NSDictionary *d in [line diagnostics]) check(![d[@"visible"] boolValue] && empty(d[@"sparkAnimations"]) && empty(d[@"flowAnimations"]) && [d[@"waterAnimations"] count]==0,@"suspension clears all effects");
+    for (NSDictionary *d in [line diagnostics]) check(![d[@"visible"] boolValue] && empty(d[@"sparkAnimations"]) && empty(d[@"flowAnimations"]) && [d[@"waterAnimations"] count]==0 && [d[@"spectrumAnimations"] count]==0,@"suspension clears all effects");
     [line update:current preferences:prefs suspended:NO];
     for (NSDictionary *d in [line diagnostics]) {
         check([d[@"visible"] boolValue] && [d[@"emphasized"] boolValue],@"resume restores low-resource line");
-        if (![d[@"reduceMotion"] boolValue]) check([d[@"waterDuration"] doubleValue]>0 && [d[@"waterDuration"] doubleValue]<[normalByDisplay[d[@"display"]][@"waterDuration"] doubleValue],@"resume restores stronger animation");
+        if (![d[@"reduceMotion"] boolValue]) check([d[@"waterDuration"] doubleValue]>0 && [d[@"waterDuration"] doubleValue]<[normalByDisplay[d[@"display"]][@"waterDuration"] doubleValue] && [d[@"spectrumAnimations"] count]==1,@"resume restores stronger animation and shimmer");
     }
     [line hide];
     [[NSJSONSerialization dataWithJSONObject:samples options:NSJSONWritingPrettyPrinted error:nil] writeToFile:output atomically:YES];

@@ -125,6 +125,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
 @interface ATProgressLineView : NSView
 @property CALayer *track;
 @property CALayer *progress;
+@property CAGradientLayer *spectrum;
 @property CALayer *flowBand;
 @property NSArray<CAGradientLayer *> *flows;
 @property CAShapeLayer *waterFront;
@@ -144,8 +145,22 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         self.wantsLayer=YES; self.layer.masksToBounds=YES;
         _track=[CALayer layer];
         _progress=[CALayer layer]; _progress.masksToBounds=YES;
+        _spectrum=[CAGradientLayer layer]; _spectrum.opacity=0;
+        NSColor *orange=[NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:1];
+        NSColor *gold=[NSColor colorWithSRGBRed:1 green:0.76 blue:0.18 alpha:1];
+        NSColor *red=[NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:1];
+        NSArray *tile=@[(id)orange.CGColor,(id)orange.CGColor,(id)gold.CGColor,(id)orange.CGColor,
+            (id)orange.CGColor,(id)red.CGColor,(id)orange.CGColor,(id)orange.CGColor];
+        NSArray *stops=@[@0,@0.28,@0.36,@0.43,@0.61,@0.69,@0.75,@1];
+        NSMutableArray *colors=[NSMutableArray new], *locations=[NSMutableArray new];
+        for (NSUInteger copy=0;copy<2;copy++) for (NSUInteger i=(copy ? 1 : 0);i<tile.count;i++) {
+            [colors addObject:tile[i]]; [locations addObject:@((copy+[stops[i] doubleValue])/2)];
+        }
+        _spectrum.colors=colors; _spectrum.locations=locations;
+        _spectrum.startPoint=CGPointMake(-1,0.5); _spectrum.endPoint=CGPointMake(1,0.5);
         _flowBand=[CALayer layer]; _flowBand.masksToBounds=YES;
-        [self.layer addSublayer:_track]; [self.layer addSublayer:_progress]; [_progress addSublayer:_flowBand];
+        [self.layer addSublayer:_track]; [self.layer addSublayer:_progress];
+        [_progress addSublayer:_spectrum]; [_progress addSublayer:_flowBand];
         NSMutableArray *flows=[NSMutableArray new];
         for (NSUInteger i=0;i<2;i++) {
             CAGradientLayer *flow=[CAGradientLayer layer];
@@ -183,6 +198,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     if (_emphasized==emphasized) return;
     // Rebuild running animations only when crossing the resource threshold.
     self.motionEnabled=NO; _emphasized=emphasized;
+    self.spectrum.opacity=emphasized ? 0.72 : 0;
 }
 - (void)setRed:(BOOL)red {
     if (_red==red && self.progress.backgroundColor) return;
@@ -203,6 +219,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     self.track.frame=CGRectMake(0,ATLinePadding,width,height);
     CGFloat origin=self.resting ? width-progress : 0;
     self.progress.frame=CGRectMake(origin,ATLinePadding,progress,height);
+    self.spectrum.frame=self.progress.bounds;
     // Keep the first four points static even when the day's progress is still tiny.
     CGFloat flowStart=MAX(4,progress-ATFlowReach);
     self.flowBand.frame=CGRectMake(flowStart,0,MAX(0,progress-flowStart),height);
@@ -223,7 +240,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         spark.transform=CATransform3DMakeRotation(atan2(ATSparkVectors[i].y*ATSparkVerticalStretch,ATSparkVectors[i].x),0,0,1);
         spark.cornerRadius=thickness/2; spark.contentsScale=scale;
     }
-    for (CALayer *layer in @[self.track,self.progress,self.flowBand,self.waterFront]) layer.contentsScale=scale;
+    for (CALayer *layer in @[self.track,self.progress,self.spectrum,self.flowBand,self.waterFront]) layer.contentsScale=scale;
 }
 - (void)setMotionEnabled:(BOOL)enabled {
     if (_motionEnabled==enabled) return;
@@ -231,6 +248,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     if (!enabled) {
         [CATransaction begin]; [CATransaction setDisableActions:YES];
         for (CALayer *flow in self.flows) [flow removeAllAnimations];
+        [self.spectrum removeAllAnimations]; self.spectrum.opacity=self.emphasized ? 0.72 : 0;
         [self.waterFront removeAllAnimations]; self.waterFront.opacity=0;
         for (CALayer *ribbon in self.waterRibbons) [ribbon removeAllAnimations];
         for (CALayer *spark in self.sparks) [spark removeAllAnimations];
@@ -257,6 +275,21 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         return;
     }
     CAMediaTimingFunction *ease=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    if (self.emphasized) {
+        // Two matching tiles wrap seamlessly; normalized points preserve phase as the line grows.
+        CABasicAnimation *startPoint=[CABasicAnimation animationWithKeyPath:@"startPoint"];
+        startPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(-1,0.5)]; startPoint.toValue=[NSValue valueWithPoint:NSMakePoint(0,0.5)];
+        CABasicAnimation *endPoint=[CABasicAnimation animationWithKeyPath:@"endPoint"];
+        endPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(1,0.5)]; endPoint.toValue=[NSValue valueWithPoint:NSMakePoint(2,0.5)];
+        CAKeyframeAnimation *shimmer=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        shimmer.values=@[@0.45,@1,@0.58,@0.92,@0.45]; shimmer.keyTimes=@[@0,@0.25,@0.5,@0.75,@1];
+        shimmer.timingFunctions=@[ease,ease,ease,ease];
+        for (CAAnimation *a in @[startPoint,endPoint,shimmer]) a.duration=2.4;
+        CAAnimationGroup *spectrum=[CAAnimationGroup animation]; spectrum.animations=@[startPoint,endPoint,shimmer];
+        spectrum.duration=2.4; spectrum.repeatCount=HUGE_VALF; spectrum.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+        spectrum.beginTime=[self.spectrum convertTime:start fromLayer:nil];
+        [self.spectrum addAnimation:spectrum forKey:@"orangeRedShimmer"];
+    }
     CFTimeInterval flowDuration=self.emphasized ? 0.85 : ATFlowDuration;
     CFTimeInterval waterDuration=self.emphasized ? 0.55 : 0.9;
     for (NSUInteger i=0;i<self.flows.count;i++) {
@@ -321,7 +354,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CGFloat width=round(frame.size.width*fraction*scale)/scale;
         [CATransaction begin]; [CATransaction setDisableActions:YES];
         ATProgressLineView *view=(ATProgressLineView *)panel.contentView;
-        view.resting=resting; view.red=resting || day.lowResource; view.emphasized=day.lowResource;
+        view.resting=resting; view.red=resting; view.emphasized=day.lowResource;
         [view layoutWidth:frame.size.width progress:width height:height scale:scale];
         view.motionEnabled=width>=(resting ? 1 : 8) && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
         [CATransaction commit];
@@ -355,6 +388,8 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CAAnimation *surge=[view.waterFront animationForKey:@"waterSurge"];
         CAAnimationGroup *ribbonMotion=(CAAnimationGroup *)[view.waterRibbons.firstObject animationForKey:@"waterRibbon"];
         CAKeyframeAnimation *ribbonLight=(CAKeyframeAnimation *)ribbonMotion.animations.lastObject;
+        CAGradientLayer *spectrum=(CAGradientLayer *)view.spectrum.presentationLayer;
+        CAAnimation *spectrumMotion=[view.spectrum animationForKey:@"orangeRedShimmer"];
         NSMutableArray *ribbonOpacities=[NSMutableArray new], *ribbonAnimations=[NSMutableArray new];
         for (CAShapeLayer *ribbon in view.waterRibbons) {
             [ribbonOpacities addObject:@(ribbon.presentationLayer.opacity)];
@@ -370,6 +405,9 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             @"progressFraction":@(view.bounds.size.width>0 ? view.progress.bounds.size.width/view.bounds.size.width : 0),
             @"direction":view.resting ? @"left-to-right-consumption" : @"left-to-right-growth",@"resting":@(view.resting),@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
             @"red":@(view.red),@"lineColor":ATColorComponents(view.progress.backgroundColor),
+            @"spectrumAnimations":view.spectrum.animationKeys ?: @[],@"spectrumVisible":@(view.spectrum.opacity>0),
+            @"spectrumOpacity":@(spectrum.opacity),@"spectrumStart":NSStringFromPoint(spectrum.startPoint),
+            @"spectrumFrame":NSStringFromRect(view.spectrum.frame),@"spectrumAnimationStart":@(spectrumMotion.beginTime),
             @"emphasized":@(view.emphasized),@"flowDuration":@(flow.duration),@"waterDuration":@(surge.duration),
             @"flowPeakOpacity":[flowLight.values valueForKeyPath:@"@max.self"] ?: @0,
             @"ribbonPeakOpacity":[ribbonLight.values valueForKeyPath:@"@max.self"] ?: @0,

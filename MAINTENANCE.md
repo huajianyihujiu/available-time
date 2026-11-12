@@ -1,6 +1,6 @@
 # 余时维护入口
 
-最后核验：2026-11-12。当前版本：1.3.4 / build 16。
+最后核验：2026-11-12。当前版本：1.3.5 / build 17。
 
 ## 目标和现状
 
@@ -258,3 +258,10 @@ Timebar 的 MIT 许可及设计来源保存在 `THIRD_PARTY_NOTICES.md`，并随
 88 项时间模型、173 项原生图像/控制器检查通过（`evidence/tests-1.3.4.log`、`shimmer-ui-1.3.4.json`）；真实应用预览覆盖阈值前一秒、恰好 10%、后一秒及休息（`shimmer-preview-1.3.4.json`、`shimmer-install-checks-1.3.4.json`）。三次真实 presentation-layer 采样确认渐变位置和透明度变化（`shimmer-presentation-1.3.4.json`）。原生 CUA 精确路径读取两次超时，bundle ID 因安装包/构建包并存存在歧义；未重复无限重试。使用正式 ATLineController 图层生成四帧原生渲染并查看，确认橘色占主导、红色局部移动（`shimmer-native-1.3.4-0.png` 至 `-3.png`、`shimmer-native-presentation-1.3.4.json`）；这些是图层渲染，不是屏幕截图。临时导出工具源在 `.build/native/shimmer-preview.m`，不进入产品或仓库。
 
 构建、安装签名和二进制哈希一致，个人设置与更新前实时值一致；已退出预览和诊断，按真实时间运行。回退包 `.build/backups/余时-1.3.3.app`。
+
+
+## 2026-11-12 闪烁放慢并增强色差（1.3.5）
+
+按用户反馈，将渐变移动与闪烁循环从 2.4 秒改为 4 秒，取消一轮内的双峰，改为一次缓升缓降。渐变透明度关键帧为 `0.12, 0.12, 1, 1, 0.12`，对应时点 `0, 0.12, 0.42, 0.62, 1`；亮色停留约 0.8 秒，拉大色差。独立不透明橘色底线始终可见，右端水流、阈值和休息模式沿用既有逻辑。
+
+88 项模型、173 项原生图像/控制器检查通过（`evidence/tests-1.3.5.log`）。6 帧生产原生图层采样读取到实际动画时长 4 秒、透明度约 0.126 至 1，已查看低谷/高峰图像（`slow-shimmer-native-presentation-1.3.5.json`、`slow-shimmer-native-1.3.5-*.png`）；这是图层渲染，不是屏幕截图。未重复上一轮超时的 CUA 界面读取。构建、安装签名/哈希及实时诊断通过，设置与更新前实时值一致（`slow-shimmer-installed-1.3.5.json`、`slow-shimmer-install-checks-1.3.5.json`）；已退出诊断按真实时间运行。回退包 `.build/backups/余时-1.3.4.app`。

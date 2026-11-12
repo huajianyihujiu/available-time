@@ -282,11 +282,11 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CABasicAnimation *endPoint=[CABasicAnimation animationWithKeyPath:@"endPoint"];
         endPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(1,0.5)]; endPoint.toValue=[NSValue valueWithPoint:NSMakePoint(2,0.5)];
         CAKeyframeAnimation *shimmer=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        shimmer.values=@[@0.45,@1,@0.58,@0.92,@0.45]; shimmer.keyTimes=@[@0,@0.25,@0.5,@0.75,@1];
+        shimmer.values=@[@0.12,@0.12,@1,@1,@0.12]; shimmer.keyTimes=@[@0,@0.12,@0.42,@0.62,@1];
         shimmer.timingFunctions=@[ease,ease,ease,ease];
-        for (CAAnimation *a in @[startPoint,endPoint,shimmer]) a.duration=2.4;
+        for (CAAnimation *a in @[startPoint,endPoint,shimmer]) a.duration=4;
         CAAnimationGroup *spectrum=[CAAnimationGroup animation]; spectrum.animations=@[startPoint,endPoint,shimmer];
-        spectrum.duration=2.4; spectrum.repeatCount=HUGE_VALF; spectrum.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+        spectrum.duration=4; spectrum.repeatCount=HUGE_VALF; spectrum.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
         spectrum.beginTime=[self.spectrum convertTime:start fromLayer:nil];
         [self.spectrum addAnimation:spectrum forKey:@"orangeRedShimmer"];
     }

@@ -41,10 +41,14 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     NSCalendar *cal=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian]; cal.timeZone=[NSTimeZone timeZoneWithName:@"Asia/Shanghai"];
     NSDictionary *prefs=ATDefaultPreferences(); ATLineController *line=[ATLineController new]; NSMutableArray *samples=[NSMutableArray new];
     statusImageTests(prefs,cal,output);
-    NSArray *cases=@[@[@"15:30",@NO,@0.5],@[@"23:00",@YES,@1],@[@"03:30",@YES,@0.5],@[@"08:00",@NO,@0],@[@"21:30",@NO,@0.9],@[@"23:00",@YES,@1],@[@"15:30",@NO,@0.5]];
+    NSArray *cases=@[@[@"15:30",@NO,@0.5],@[@"23:00",@YES,@1],@[@"03:30",@YES,@0.5],@[@"08:00",@NO,@0],
+        @[@"21:29:59",@NO,@(1-5401.0/54000)],@[@"21:30",@NO,@0.9],@[@"21:30:01",@NO,@(1-5399.0/54000)],
+        @[@"21:29:59",@NO,@(1-5401.0/54000)],@[@"21:30",@NO,@0.9],@[@"23:00",@YES,@1],@[@"15:30",@NO,@0.5]];
+    NSMutableDictionary *normalByDisplay=[NSMutableDictionary new];
     ATDay *current=nil;
     for (NSArray *sample in cases) {
-        NSDate *date=[[NSISO8601DateFormatter new] dateFromString:[NSString stringWithFormat:@"2026-10-25T%@:00+08:00",sample[0]]];
+        NSString *clock=[sample[0] length]==5 ? [sample[0] stringByAppendingString:@":00"] : sample[0];
+        NSDate *date=[[NSISO8601DateFormatter new] dateFromString:[NSString stringWithFormat:@"2026-10-25T%@+08:00",clock]];
         current=[ATDay at:date preferences:prefs calendar:cal]; [line update:current preferences:prefs suspended:NO]; [CATransaction flush];
         NSArray *states=[line diagnostics]; check(states.count>0,@"actual display available");
         for (NSDictionary *d in states) {
@@ -54,6 +58,18 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             check(fabs([d[@"progressFraction"] doubleValue]-fraction)<0.001,@"correct period fraction");
             check(rest ? fabs(NSMaxX(frame)-screen.size.width)<0.01 : frame.origin.x==0,@"correct growth or consumption anchor");
             check([d[@"red"] boolValue]==(rest || current.lowResource),@"period palette transitions");
+            check([d[@"emphasized"] boolValue]==current.lowResource,@"only low waking resources enable stronger motion");
+            if ([d[@"motionEnabled"] boolValue] && !rest) {
+                NSDictionary *normal=normalByDisplay[d[@"display"]];
+                if (!normal) { normal=d; normalByDisplay[d[@"display"]]=normal; }
+                if (current.lowResource) {
+                    check([d[@"flowDuration"] doubleValue]<[normal[@"flowDuration"] doubleValue]*0.75 && [d[@"waterDuration"] doubleValue]<[normal[@"waterDuration"] doubleValue]*0.75,@"crossing 10 percent accelerates running flow and water animations");
+                    check([d[@"flowPeakOpacity"] doubleValue]>[normal[@"flowPeakOpacity"] doubleValue] && [d[@"ribbonPeakOpacity"] doubleValue]>[normal[@"ribbonPeakOpacity"] doubleValue] && [d[@"ribbonWidth"] doubleValue]>[normal[@"ribbonWidth"] doubleValue],@"low-resource flow and ripples become more visible");
+                } else {
+                    check([d[@"flowDuration"] isEqual:normal[@"flowDuration"]] && [d[@"waterDuration"] isEqual:normal[@"waterDuration"]] && [d[@"flowPeakOpacity"] isEqual:normal[@"flowPeakOpacity"]],@"normal motion returns after clock or period changes");
+                }
+                check(NSRectFromString(d[@"flowBandFrame"]).size.width<=56,@"stronger motion stays local to the endpoint");
+            }
             if (rest) {
                 check([d[@"waterAnimations"] count]==0 && empty(d[@"flowAnimations"]) && empty(d[@"ribbonAnimations"]),@"water stops in rest mode");
                 if (![d[@"reduceMotion"] boolValue]) check(!empty(d[@"sparkAnimations"]),@"rest starts sparks");
@@ -62,13 +78,21 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
                 if (fraction>0 && ![d[@"reduceMotion"] boolValue]) check([d[@"waterAnimations"] count]>0,@"waking mode restores water");
             }
         }
+        [line update:current preferences:prefs suspended:NO];
+        NSArray *repeated=[line diagnostics];
+        for (NSUInteger i=0;i<states.count;i++) check([states[i][@"waterAnimationStart"] isEqual:repeated[i][@"waterAnimationStart"]],@"ordinary refresh does not restart the motion loop");
         [samples addObject:@{@"clock":sample[0],@"lines":states}];
     }
+    current=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:@"2026-10-25T21:30:00+08:00"] preferences:prefs calendar:cal];
+    [line update:current preferences:prefs suspended:NO];
     [line update:current preferences:prefs suspended:YES];
     [[NSJSONSerialization dataWithJSONObject:[line diagnostics] options:NSJSONWritingPrettyPrinted error:nil] writeToFile:[output stringByAppendingString:@".hidden.json"] atomically:YES];
     for (NSDictionary *d in [line diagnostics]) check(![d[@"visible"] boolValue] && empty(d[@"sparkAnimations"]) && empty(d[@"flowAnimations"]) && [d[@"waterAnimations"] count]==0,@"suspension clears all effects");
     [line update:current preferences:prefs suspended:NO];
-    for (NSDictionary *d in [line diagnostics]) check([d[@"visible"] boolValue],@"resume restores line");
+    for (NSDictionary *d in [line diagnostics]) {
+        check([d[@"visible"] boolValue] && [d[@"emphasized"] boolValue],@"resume restores low-resource line");
+        if (![d[@"reduceMotion"] boolValue]) check([d[@"waterDuration"] doubleValue]>0 && [d[@"waterDuration"] doubleValue]<[normalByDisplay[d[@"display"]][@"waterDuration"] doubleValue],@"resume restores stronger animation");
+    }
     [line hide];
     [[NSJSONSerialization dataWithJSONObject:samples options:NSJSONWritingPrettyPrinted error:nil] writeToFile:output atomically:YES];
     printf("PASS: %ld native status-image and line-controller checks\n",(long)checks);

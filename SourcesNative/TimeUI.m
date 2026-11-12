@@ -132,6 +132,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
 @property CGFloat lineHeight;
 @property(nonatomic) BOOL red;
 @property(nonatomic) BOOL resting;
+@property(nonatomic) BOOL emphasized;
 @property NSArray<CALayer *> *sparks;
 @property(nonatomic) BOOL motionEnabled;
 - (void)layoutWidth:(CGFloat)width progress:(CGFloat)progress height:(CGFloat)height scale:(CGFloat)scale;
@@ -178,6 +179,11 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     if (_resting==resting) return;
     self.motionEnabled=NO; _resting=resting;
 }
+- (void)setEmphasized:(BOOL)emphasized {
+    if (_emphasized==emphasized) return;
+    // Rebuild running animations only when crossing the resource threshold.
+    self.motionEnabled=NO; _emphasized=emphasized;
+}
 - (void)setRed:(BOOL)red {
     if (_red==red && self.progress.backgroundColor) return;
     _red=red;
@@ -207,6 +213,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     CGPathRef path=ATWaterPath(height,0,NO,NO); self.waterFront.path=path; CGPathRelease(path);
     for (NSUInteger i=0;i<self.waterRibbons.count;i++) {
         CAShapeLayer *ribbon=self.waterRibbons[i]; ribbon.frame=frontFrame;
+        ribbon.lineWidth=self.emphasized ? 0.95 : 0.65;
         path=ATWaterPath(height,0,YES,i==0); ribbon.path=path; CGPathRelease(path); ribbon.contentsScale=scale;
     }
     for (NSUInteger i=0;i<self.sparks.count;i++) {
@@ -250,33 +257,37 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         return;
     }
     CAMediaTimingFunction *ease=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    CFTimeInterval flowDuration=self.emphasized ? 0.85 : ATFlowDuration;
+    CFTimeInterval waterDuration=self.emphasized ? 0.55 : 0.9;
     for (NSUInteger i=0;i<self.flows.count;i++) {
         CABasicAnimation *travel=[CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
-        travel.fromValue=@(-16); travel.toValue=@(ATFlowReach); travel.duration=ATFlowDuration;
+        travel.fromValue=@(-16); travel.toValue=@(ATFlowReach); travel.duration=flowDuration;
         CAKeyframeAnimation *light=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        light.values=@[@0,@0.3,@0.25,@0]; light.keyTimes=@[@0,@0.2,@0.78,@1]; light.duration=ATFlowDuration;
+        light.values=self.emphasized ? @[@0,@0.62,@0.5,@0] : @[@0,@0.3,@0.25,@0];
+        light.keyTimes=@[@0,@0.2,@0.78,@1]; light.duration=flowDuration;
         CAAnimationGroup *flow=[CAAnimationGroup animation]; flow.animations=@[travel,light];
-        flow.duration=ATFlowDuration; flow.repeatCount=HUGE_VALF; flow.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
-        flow.beginTime=[self.flows[i] convertTime:start fromLayer:nil]-i*ATFlowDuration/2;
+        flow.duration=flowDuration; flow.repeatCount=HUGE_VALF; flow.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+        flow.beginTime=[self.flows[i] convertTime:start fromLayer:nil]-i*flowDuration/2;
         [self.flows[i] addAnimation:flow forKey:@"rightwardFlow"];
     }
     NSMutableArray *paths=[NSMutableArray new];
     for (NSUInteger phase=0;phase<4;phase++) [paths addObject:CFBridgingRelease(ATWaterPath(self.lineHeight,phase%3,NO,NO))];
     CAKeyframeAnimation *surge=[CAKeyframeAnimation animationWithKeyPath:@"path"];
     surge.values=paths; surge.keyTimes=@[@0,@0.33,@0.67,@1]; surge.timingFunctions=@[ease,ease,ease];
-    surge.duration=0.9; surge.repeatCount=HUGE_VALF; surge.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+    surge.duration=waterDuration; surge.repeatCount=HUGE_VALF; surge.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
     surge.beginTime=[self.waterFront convertTime:start fromLayer:nil];
     self.waterFront.opacity=1; [self.waterFront addAnimation:surge forKey:@"waterSurge"];
     for (NSUInteger i=0;i<self.waterRibbons.count;i++) {
         NSMutableArray *ribbonPaths=[NSMutableArray new];
         for (NSUInteger phase=0;phase<4;phase++) [ribbonPaths addObject:CFBridgingRelease(ATWaterPath(self.lineHeight,phase%3,YES,i==0))];
         CAKeyframeAnimation *ripple=[CAKeyframeAnimation animationWithKeyPath:@"path"];
-        ripple.values=ribbonPaths; ripple.keyTimes=surge.keyTimes; ripple.timingFunctions=surge.timingFunctions; ripple.duration=0.9;
+        ripple.values=ribbonPaths; ripple.keyTimes=surge.keyTimes; ripple.timingFunctions=surge.timingFunctions; ripple.duration=waterDuration;
         CAKeyframeAnimation *light=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        light.values=@[@0.25,@0.72,@0.4,@0.25]; light.keyTimes=surge.keyTimes; light.duration=0.9;
+        light.values=self.emphasized ? @[@0.42,@0.95,@0.65,@0.42] : @[@0.25,@0.72,@0.4,@0.25];
+        light.keyTimes=surge.keyTimes; light.duration=waterDuration;
         CAAnimationGroup *ribbon=[CAAnimationGroup animation]; ribbon.animations=@[ripple,light];
-        ribbon.duration=0.9; ribbon.repeatCount=HUGE_VALF; ribbon.preferredFrameRateRange=surge.preferredFrameRateRange;
-        ribbon.beginTime=[self.waterRibbons[i] convertTime:start fromLayer:nil]-i*0.45;
+        ribbon.duration=waterDuration; ribbon.repeatCount=HUGE_VALF; ribbon.preferredFrameRateRange=surge.preferredFrameRateRange;
+        ribbon.beginTime=[self.waterRibbons[i] convertTime:start fromLayer:nil]-i*waterDuration/2;
         [self.waterRibbons[i] addAnimation:ribbon forKey:@"waterRibbon"];
     }
 }
@@ -310,7 +321,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CGFloat width=round(frame.size.width*fraction*scale)/scale;
         [CATransaction begin]; [CATransaction setDisableActions:YES];
         ATProgressLineView *view=(ATProgressLineView *)panel.contentView;
-        view.resting=resting; view.red=resting || day.lowResource;
+        view.resting=resting; view.red=resting || day.lowResource; view.emphasized=day.lowResource;
         [view layoutWidth:frame.size.width progress:width height:height scale:scale];
         view.motionEnabled=width>=(resting ? 1 : 8) && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
         [CATransaction commit];
@@ -339,6 +350,11 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             [flowAnimations addObject:flow.animationKeys ?: @[]];
         }
         CAShapeLayer *front=(CAShapeLayer *)view.waterFront.presentationLayer;
+        CAAnimationGroup *flow=(CAAnimationGroup *)[view.flows.firstObject animationForKey:@"rightwardFlow"];
+        CAKeyframeAnimation *flowLight=(CAKeyframeAnimation *)flow.animations.lastObject;
+        CAAnimation *surge=[view.waterFront animationForKey:@"waterSurge"];
+        CAAnimationGroup *ribbonMotion=(CAAnimationGroup *)[view.waterRibbons.firstObject animationForKey:@"waterRibbon"];
+        CAKeyframeAnimation *ribbonLight=(CAKeyframeAnimation *)ribbonMotion.animations.lastObject;
         NSMutableArray *ribbonOpacities=[NSMutableArray new], *ribbonAnimations=[NSMutableArray new];
         for (CAShapeLayer *ribbon in view.waterRibbons) {
             [ribbonOpacities addObject:@(ribbon.presentationLayer.opacity)];
@@ -354,6 +370,10 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             @"progressFraction":@(view.bounds.size.width>0 ? view.progress.bounds.size.width/view.bounds.size.width : 0),
             @"direction":view.resting ? @"left-to-right-consumption" : @"left-to-right-growth",@"resting":@(view.resting),@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
             @"red":@(view.red),@"lineColor":ATColorComponents(view.progress.backgroundColor),
+            @"emphasized":@(view.emphasized),@"flowDuration":@(flow.duration),@"waterDuration":@(surge.duration),
+            @"flowPeakOpacity":[flowLight.values valueForKeyPath:@"@max.self"] ?: @0,
+            @"ribbonPeakOpacity":[ribbonLight.values valueForKeyPath:@"@max.self"] ?: @0,
+            @"ribbonWidth":@(view.waterRibbons.firstObject.lineWidth),@"waterAnimationStart":@(surge.beginTime),
             @"waterColor":ATColorComponents(view.waterFront.fillColor),@"ribbonColor":ATColorComponents(view.waterRibbons.firstObject.strokeColor),
             @"motionEnabled":@(view.motionEnabled),@"reduceMotion":@(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
             @"flowOffsets":flowOffsets,@"flowOpacities":flowOpacities,@"flowAnimations":flowAnimations,

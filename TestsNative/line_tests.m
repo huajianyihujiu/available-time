@@ -58,12 +58,12 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             check(fabs([d[@"progressFraction"] doubleValue]-fraction)<0.001,@"correct period fraction");
             check(rest ? fabs(NSMaxX(frame)-screen.size.width)<0.01 : frame.origin.x==0,@"correct growth or consumption anchor");
             check([d[@"red"] boolValue]==rest,@"solid red belongs to rest; waking time retains orange");
-            check([d[@"spectrumVisible"] boolValue]==current.lowResource,@"orange-red shimmer appears only below the waking threshold");
+            check([d[@"spectrumVisible"] boolValue]==current.lowResource,@"crimson sweep appears only below the waking threshold");
             check([d[@"spectrumAnimations"] count]==((current.lowResource && [d[@"motionEnabled"] boolValue]) ? 1 : 0),@"shimmer starts and stops across threshold and period changes");
-            check(([d[@"linePulseDuration"] doubleValue]>0)==(current.lowResource && [d[@"motionEnabled"] boolValue]),@"whole-line pulse follows threshold, period, and reduced motion state");
+            check([d[@"linePulseDuration"] doubleValue]==0 && [d[@"lineModelOpacity"] doubleValue]==1,@"orange base stays bright without whole-line pulse in every mode");
             if (current.lowResource) {
                 NSArray *base=d[@"lineColor"];
-                check([base[0] doubleValue]>0.99 && [base[1] doubleValue]>0.55 && [base[2] doubleValue]<0.01,@"whole-line pulse retains the orange base color");
+                check([base[0] doubleValue]>0.99 && [base[1] doubleValue]>0.55 && [base[2] doubleValue]<0.01,@"crimson sweep retains the orange base color");
                 NSRect spectrum=NSRectFromString(d[@"spectrumFrame"]);
                 check(spectrum.origin.x==0 && spectrum.size.width==frame.size.width && spectrum.size.height==frame.size.height,@"shimmer is clipped to the accurate progress area");
             }
@@ -92,7 +92,6 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         for (NSUInteger i=0;i<states.count;i++) {
             check([states[i][@"waterAnimationStart"] isEqual:repeated[i][@"waterAnimationStart"]],@"ordinary refresh does not restart the motion loop");
             check([states[i][@"spectrumAnimationStart"] isEqual:repeated[i][@"spectrumAnimationStart"]],@"ordinary refresh preserves shimmer phase");
-            check([states[i][@"linePulseStart"] isEqual:repeated[i][@"linePulseStart"]],@"ordinary refresh preserves whole-line pulse phase");
         }
         [samples addObject:@{@"clock":sample[0],@"lines":states}];
     }
@@ -104,7 +103,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     [line update:current preferences:prefs suspended:NO];
     for (NSDictionary *d in [line diagnostics]) {
         check([d[@"visible"] boolValue] && [d[@"emphasized"] boolValue],@"resume restores low-resource line");
-        if (![d[@"reduceMotion"] boolValue]) check([d[@"waterDuration"] doubleValue]>0 && [d[@"waterDuration"] doubleValue]<[normalByDisplay[d[@"display"]][@"waterDuration"] doubleValue] && [d[@"spectrumAnimations"] count]==1 && [d[@"linePulseDuration"] doubleValue]>0,@"resume restores stronger animation, shimmer, and whole-line pulse");
+        if (![d[@"reduceMotion"] boolValue]) check([d[@"waterDuration"] doubleValue]>0 && [d[@"waterDuration"] doubleValue]<[normalByDisplay[d[@"display"]][@"waterDuration"] doubleValue] && [d[@"spectrumAnimations"] count]==1 && [d[@"linePulseDuration"] doubleValue]==0 && [d[@"lineModelOpacity"] doubleValue]==1,@"resume restores crimson motion while the whole line stays bright");
     }
     [line hide];
     [[NSJSONSerialization dataWithJSONObject:samples options:NSJSONWritingPrettyPrinted error:nil] writeToFile:output atomically:YES];

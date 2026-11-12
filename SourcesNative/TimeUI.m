@@ -146,18 +146,11 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         _track=[CALayer layer];
         _progress=[CALayer layer]; _progress.masksToBounds=YES;
         _spectrum=[CAGradientLayer layer]; _spectrum.opacity=0;
-        NSColor *orange=[NSColor colorWithSRGBRed:1 green:149.0/255 blue:0 alpha:1];
-        NSColor *gold=[NSColor colorWithSRGBRed:1 green:0.76 blue:0.18 alpha:1];
-        NSColor *red=[NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:1];
-        NSArray *tile=@[(id)orange.CGColor,(id)orange.CGColor,(id)gold.CGColor,(id)orange.CGColor,
-            (id)orange.CGColor,(id)red.CGColor,(id)orange.CGColor,(id)orange.CGColor];
-        NSArray *stops=@[@0,@0.28,@0.36,@0.43,@0.61,@0.69,@0.75,@1];
-        NSMutableArray *colors=[NSMutableArray new], *locations=[NSMutableArray new];
-        for (NSUInteger copy=0;copy<2;copy++) for (NSUInteger i=(copy ? 1 : 0);i<tile.count;i++) {
-            [colors addObject:tile[i]]; [locations addObject:@((copy+[stops[i] doubleValue])/2)];
-        }
-        _spectrum.colors=colors; _spectrum.locations=locations;
-        _spectrum.startPoint=CGPointMake(-1,0.5); _spectrum.endPoint=CGPointMake(1,0.5);
+        NSColor *crimson=[NSColor colorWithSRGBRed:176.0/255 green:24.0/255 blue:40.0/255 alpha:1];
+        NSColor *clear=[crimson colorWithAlphaComponent:0];
+        _spectrum.colors=@[(id)clear.CGColor,(id)crimson.CGColor,(id)crimson.CGColor,(id)clear.CGColor];
+        _spectrum.locations=@[@0,@0.35,@0.65,@1];
+        _spectrum.startPoint=CGPointMake(0.44,0.5); _spectrum.endPoint=CGPointMake(0.56,0.5);
         _flowBand=[CALayer layer]; _flowBand.masksToBounds=YES;
         [self.layer addSublayer:_track]; [self.layer addSublayer:_progress];
         [_progress addSublayer:_spectrum]; [_progress addSublayer:_flowBand];
@@ -198,7 +191,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     if (_emphasized==emphasized) return;
     // Rebuild running animations only when crossing the resource threshold.
     self.motionEnabled=NO; _emphasized=emphasized;
-    self.spectrum.opacity=emphasized ? 0.72 : 0;
+    self.spectrum.opacity=emphasized ? 1 : 0;
 }
 - (void)setRed:(BOOL)red {
     if (_red==red && self.progress.backgroundColor) return;
@@ -249,7 +242,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         [CATransaction begin]; [CATransaction setDisableActions:YES];
         [self.layer removeAnimationForKey:@"wholeLinePulse"]; self.layer.opacity=1;
         for (CALayer *flow in self.flows) [flow removeAllAnimations];
-        [self.spectrum removeAllAnimations]; self.spectrum.opacity=self.emphasized ? 0.72 : 0;
+        [self.spectrum removeAllAnimations]; self.spectrum.opacity=self.emphasized ? 1 : 0;
         [self.waterFront removeAllAnimations]; self.waterFront.opacity=0;
         for (CALayer *ribbon in self.waterRibbons) [ribbon removeAllAnimations];
         for (CALayer *spark in self.sparks) [spark removeAllAnimations];
@@ -277,27 +270,20 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     }
     CAMediaTimingFunction *ease=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
     if (self.emphasized) {
-        // Two matching tiles wrap seamlessly; normalized points preserve phase as the line grows.
+        // One feathered crimson band crosses the orange base; transparent ends make wrapping invisible.
         CABasicAnimation *startPoint=[CABasicAnimation animationWithKeyPath:@"startPoint"];
-        startPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(-1,0.5)]; startPoint.toValue=[NSValue valueWithPoint:NSMakePoint(0,0.5)];
+        startPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(-0.12,0.5)]; startPoint.toValue=[NSValue valueWithPoint:NSMakePoint(1,0.5)];
         CABasicAnimation *endPoint=[CABasicAnimation animationWithKeyPath:@"endPoint"];
-        endPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(1,0.5)]; endPoint.toValue=[NSValue valueWithPoint:NSMakePoint(2,0.5)];
-        CAKeyframeAnimation *shimmer=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        shimmer.values=@[@0.12,@0.12,@1,@1,@0.12]; shimmer.keyTimes=@[@0,@0.12,@0.42,@0.62,@1];
-        shimmer.timingFunctions=@[ease,ease,ease,ease];
-        for (CAAnimation *a in @[startPoint,endPoint,shimmer]) a.duration=4;
-        CAAnimationGroup *spectrum=[CAAnimationGroup animation]; spectrum.animations=@[startPoint,endPoint,shimmer];
-        spectrum.duration=4; spectrum.repeatCount=HUGE_VALF; spectrum.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
+        endPoint.fromValue=[NSValue valueWithPoint:NSMakePoint(0,0.5)]; endPoint.toValue=[NSValue valueWithPoint:NSMakePoint(1.12,0.5)];
+        CAMediaTimingFunction *linear=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        for (CAAnimation *a in @[startPoint,endPoint]) { a.duration=4; a.timingFunction=linear; }
+        CAAnimationGroup *spectrum=[CAAnimationGroup animation]; spectrum.animations=@[startPoint,endPoint];
+        spectrum.duration=4; spectrum.timingFunction=linear; spectrum.repeatCount=HUGE_VALF;
+        spectrum.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
         spectrum.beginTime=[self.spectrum convertTime:start fromLayer:nil];
-        [self.spectrum addAnimation:spectrum forKey:@"orangeRedShimmer"];
-        // Pulse the entire composited line, including the orange base and water tip.
-        CAKeyframeAnimation *linePulse=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        linePulse.values=@[@0.35,@0.35,@1,@1,@0.35]; linePulse.keyTimes=shimmer.keyTimes;
-        linePulse.timingFunctions=shimmer.timingFunctions; linePulse.duration=spectrum.duration;
-        linePulse.repeatCount=HUGE_VALF; linePulse.preferredFrameRateRange=spectrum.preferredFrameRateRange;
-        linePulse.beginTime=[self.layer convertTime:start fromLayer:nil];
-        [self.layer addAnimation:linePulse forKey:@"wholeLinePulse"];
+        [self.spectrum addAnimation:spectrum forKey:@"crimsonSweep"];
     }
+
     CFTimeInterval flowDuration=self.emphasized ? 0.85 : ATFlowDuration;
     CFTimeInterval waterDuration=self.emphasized ? 0.55 : 0.9;
     for (NSUInteger i=0;i<self.flows.count;i++) {
@@ -397,7 +383,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CAAnimationGroup *ribbonMotion=(CAAnimationGroup *)[view.waterRibbons.firstObject animationForKey:@"waterRibbon"];
         CAKeyframeAnimation *ribbonLight=(CAKeyframeAnimation *)ribbonMotion.animations.lastObject;
         CAGradientLayer *spectrum=(CAGradientLayer *)view.spectrum.presentationLayer;
-        CAAnimation *spectrumMotion=[view.spectrum animationForKey:@"orangeRedShimmer"];
+        CAAnimation *spectrumMotion=[view.spectrum animationForKey:@"crimsonSweep"];
         CAAnimation *linePulse=[view.layer animationForKey:@"wholeLinePulse"];
         NSMutableArray *ribbonOpacities=[NSMutableArray new], *ribbonAnimations=[NSMutableArray new];
         for (CAShapeLayer *ribbon in view.waterRibbons) {
@@ -418,6 +404,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             @"lineOpacity":@(view.layer.presentationLayer.opacity),@"lineModelOpacity":@(view.layer.opacity),
             @"spectrumAnimations":view.spectrum.animationKeys ?: @[],@"spectrumVisible":@(view.spectrum.opacity>0),
             @"spectrumOpacity":@(spectrum.opacity),@"spectrumStart":NSStringFromPoint(spectrum.startPoint),
+            @"spectrumEnd":NSStringFromPoint(spectrum.endPoint),@"spectrumDuration":@(spectrumMotion.duration),
             @"spectrumFrame":NSStringFromRect(view.spectrum.frame),@"spectrumAnimationStart":@(spectrumMotion.beginTime),
             @"emphasized":@(view.emphasized),@"flowDuration":@(flow.duration),@"waterDuration":@(surge.duration),
             @"flowPeakOpacity":[flowLight.values valueForKeyPath:@"@max.self"] ?: @0,

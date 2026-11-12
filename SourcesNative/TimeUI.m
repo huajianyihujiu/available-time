@@ -146,7 +146,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         _track=[CALayer layer];
         _progress=[CALayer layer]; _progress.masksToBounds=YES;
         _spectrum=[CAGradientLayer layer]; _spectrum.opacity=0;
-        NSColor *crimson=[NSColor colorWithSRGBRed:176.0/255 green:24.0/255 blue:40.0/255 alpha:1];
+        NSColor *crimson=[NSColor colorWithSRGBRed:1 green:59.0/255 blue:48.0/255 alpha:1];
         NSColor *clear=[crimson colorWithAlphaComponent:0];
         _spectrum.colors=@[(id)clear.CGColor,(id)crimson.CGColor,(id)crimson.CGColor,(id)clear.CGColor];
         _spectrum.locations=@[@0,@0.35,@0.65,@1];

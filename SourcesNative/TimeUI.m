@@ -247,6 +247,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
     _motionEnabled=enabled;
     if (!enabled) {
         [CATransaction begin]; [CATransaction setDisableActions:YES];
+        [self.layer removeAnimationForKey:@"wholeLinePulse"]; self.layer.opacity=1;
         for (CALayer *flow in self.flows) [flow removeAllAnimations];
         [self.spectrum removeAllAnimations]; self.spectrum.opacity=self.emphasized ? 0.72 : 0;
         [self.waterFront removeAllAnimations]; self.waterFront.opacity=0;
@@ -289,6 +290,13 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         spectrum.duration=4; spectrum.repeatCount=HUGE_VALF; spectrum.preferredFrameRateRange=CAFrameRateRangeMake(15,30,30);
         spectrum.beginTime=[self.spectrum convertTime:start fromLayer:nil];
         [self.spectrum addAnimation:spectrum forKey:@"orangeRedShimmer"];
+        // Pulse the entire composited line, including the orange base and water tip.
+        CAKeyframeAnimation *linePulse=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        linePulse.values=@[@0.35,@0.35,@1,@1,@0.35]; linePulse.keyTimes=shimmer.keyTimes;
+        linePulse.timingFunctions=shimmer.timingFunctions; linePulse.duration=spectrum.duration;
+        linePulse.repeatCount=HUGE_VALF; linePulse.preferredFrameRateRange=spectrum.preferredFrameRateRange;
+        linePulse.beginTime=[self.layer convertTime:start fromLayer:nil];
+        [self.layer addAnimation:linePulse forKey:@"wholeLinePulse"];
     }
     CFTimeInterval flowDuration=self.emphasized ? 0.85 : ATFlowDuration;
     CFTimeInterval waterDuration=self.emphasized ? 0.55 : 0.9;
@@ -390,6 +398,7 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
         CAKeyframeAnimation *ribbonLight=(CAKeyframeAnimation *)ribbonMotion.animations.lastObject;
         CAGradientLayer *spectrum=(CAGradientLayer *)view.spectrum.presentationLayer;
         CAAnimation *spectrumMotion=[view.spectrum animationForKey:@"orangeRedShimmer"];
+        CAAnimation *linePulse=[view.layer animationForKey:@"wholeLinePulse"];
         NSMutableArray *ribbonOpacities=[NSMutableArray new], *ribbonAnimations=[NSMutableArray new];
         for (CAShapeLayer *ribbon in view.waterRibbons) {
             [ribbonOpacities addObject:@(ribbon.presentationLayer.opacity)];
@@ -405,6 +414,8 @@ static CGPathRef ATWaterPath(CGFloat height, NSUInteger phase, BOOL ribbon, BOOL
             @"progressFraction":@(view.bounds.size.width>0 ? view.progress.bounds.size.width/view.bounds.size.width : 0),
             @"direction":view.resting ? @"left-to-right-consumption" : @"left-to-right-growth",@"resting":@(view.resting),@"flowBandFrame":NSStringFromRect(view.flowBand.frame),
             @"red":@(view.red),@"lineColor":ATColorComponents(view.progress.backgroundColor),
+            @"linePulseDuration":@(linePulse.duration),@"linePulseStart":@(linePulse.beginTime),
+            @"lineOpacity":@(view.layer.presentationLayer.opacity),@"lineModelOpacity":@(view.layer.opacity),
             @"spectrumAnimations":view.spectrum.animationKeys ?: @[],@"spectrumVisible":@(view.spectrum.opacity>0),
             @"spectrumOpacity":@(spectrum.opacity),@"spectrumStart":NSStringFromPoint(spectrum.startPoint),
             @"spectrumFrame":NSStringFromRect(view.spectrum.frame),@"spectrumAnimationStart":@(spectrumMotion.beginTime),

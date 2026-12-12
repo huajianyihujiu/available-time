@@ -43,19 +43,21 @@ BOOL ATPreferencesValid(id value) {
         && ATNumberInRange(p[@"thickness"],0.5,6,NO);
 }
 NSString *ATClock(NSDate *date, NSCalendar *calendar) {
-    NSDateFormatter *f=[NSDateFormatter new]; f.dateFormat=@"HH:mm"; f.timeZone=calendar.timeZone; return [f stringFromDate:date];
+    NSDateFormatter *f=[NSDateFormatter new]; f.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]; f.dateFormat=@"HH:mm"; f.timeZone=calendar.timeZone; return [f stringFromDate:date];
 }
 static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
     return [c dateBySettingHour:minutes/60 minute:minutes%60 second:0 ofDate:day options:0] ?: day;
 }
-@implementation ATDay
+@implementation ATDay {
+    NSCalendar *_calendar;
+}
 + (instancetype)at:(NSDate *)now preferences:(NSDictionary *)p calendar:(NSCalendar *)c {
     NSInteger wake=[p[@"wake"] integerValue], sleep=[p[@"sleep"] integerValue];
     NSDate *today=[c startOfDayForDate:now];
     NSDate *todayWake=WallTime(wake,today,c);
     NSDate *day=[now compare:todayWake]==NSOrderedAscending ? [c dateByAddingUnit:NSCalendarUnitDay value:-1 toDate:today options:0] : today;
     NSDate *following=[c dateByAddingUnit:NSCalendarUnitDay value:1 toDate:day options:0];
-    ATDay *d=[self new]; d.now=now; d.start=WallTime(wake,day,c);
+    ATDay *d=[self new]; d->_calendar=c; d.now=now; d.start=WallTime(wake,day,c);
     d.end=WallTime(sleep,sleep<=wake ? following : day,c);
     d.nextStart=WallTime(wake,following,c); d.preparationMinutes=[p[@"preparation"] integerValue];
     return d;
@@ -67,6 +69,7 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
 - (NSTimeInterval)restDuration { return fmax(0,[self.nextStart timeIntervalSinceDate:self.end]); }
 - (NSTimeInterval)restRemaining { return self.active ? 0 : fmax(0,[self.nextStart timeIntervalSinceDate:self.now]); }
 - (double)restFraction { return fmin(1,fmax(0,self.restRemaining/fmax(1,self.restDuration))); }
+- (NSString *)clockLabel { return ATClock(self.now,_calendar); }
 - (NSString *)hourLabel {
     if (!self.active) return @"休息";
     return self.remaining<360 ? @"<0.1H" : [NSString stringWithFormat:@"%.1fH",self.remaining/3600];
@@ -127,7 +130,16 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
         if ([t[2] boolValue] && minutes*60<day.duration && minutes<=nearest) { candidate=t[0]; nearest=minutes; }
     }
     BOOL wasPrimed=self.primed; self.primed=YES;
-    return wasPrimed && eligible && day.active ? candidate : nil;
+    if (!day.active) {
+        // Allow timer jitter within the scheduled minute, without replaying missed slots.
+        NSInteger elapsedMinutes=(NSInteger)floor([day.now timeIntervalSinceDate:day.end]/60);
+        if (elapsedMinutes<30 || elapsedMinutes%30!=0) return nil;
+        NSString *key=[NSString stringWithFormat:@"afterBedtime-%ld",elapsedMinutes];
+        if ([self.consumed containsObject:key]) return nil;
+        [self.consumed addObject:key];
+        candidate=@"afterBedtime";
+    }
+    return wasPrimed && eligible ? candidate : nil;
 }
 @end
 

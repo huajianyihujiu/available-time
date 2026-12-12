@@ -93,7 +93,7 @@
     id token=[center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { block(); }];
     [self.observers addObject:token];
 }
-- (void)depart { [self.presence suspend:self.now]; [self close:nil]; [self.line hide]; [self event:@"presence.suspended" extra:@{}]; }
+- (void)depart { self.milestones.primed=NO; [self.presence suspend:self.now]; [self close:nil]; [self.line hide]; [self event:@"presence.suspended" extra:@{}]; }
 
 - (void)tick {
     ATDay *current=[ATDay at:self.now preferences:self.preferences calendar:self.calendar];
@@ -104,6 +104,7 @@
     BOOL eligible=!self.suspended && idle<[self.preferences[@"away"] integerValue]*60 && !self.editing && !self.previewDate;
     NSDictionary *oldLedger=self.milestones.saved;
     NSString *milestone=[self.milestones evaluate:current preferences:self.preferences canPresent:eligible];
+    if (self.suspended) self.milestones.primed=NO;
     if (![oldLedger isEqual:self.milestones.saved]) [self.defaults setObject:self.milestones.saved forKey:@"milestones.v1"];
     if (returned) [self.defaults setObject:self.presence.lastNotice forKey:@"lastReturnNotice"];
     BOOL changed=!self.day || current.minutes!=self.day.minutes || ![current.windowID isEqual:self.day.windowID] || current.preparing!=self.day.preparing;
@@ -290,11 +291,11 @@
     [self check:v key:@"returnReminder" title:@"显示全屏时间提示" y:338];
     [self picker:v key:@"away" title:@"离开多久后提醒" y:369 values:@[@5,@10,@15,@30,@60] suffix:@" 分钟"];
     [self picker:v key:@"cooldown" title:@"两次返回提示至少间隔" y:402 values:@[@15,@30,@60,@120] suffix:@" 分钟"];
-    ATLabel(v,@"少量节点提醒",NSMakeRect(24,446,300,20),11,NSColor.secondaryLabelColor,NSFontWeightMedium);
+    ATLabel(v,@"入睡前提醒",NSMakeRect(24,446,300,20),11,NSColor.secondaryLabelColor,NSFontWeightMedium);
     [self check:v key:@"threeHours" title:@"剩余 3 小时" y:472];
     [self check:v key:@"oneHour" title:@"剩余 1 小时" y:499];
     [self check:v key:@"preparationReminder" title:@"进入睡前准备" y:526];
-    ATLabel(v,@"每个节点每天提醒一次。休息、锁屏或离开时暂停提醒。点击鼠标或按任意键可关闭，约 8 秒后自动消失。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
+    ATLabel(v,@"入睡后每 30 分钟用淡红色显示当前时间，直到起床。锁屏或离开时跳过。点击或按键关闭，8 秒后自动消失。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
     ATButton(v,@"预览全屏提示",NSMakeRect(20,627,120,30),self,@selector(preview:));
     NSButton *save=ATButton(v,@"保存",NSMakeRect(279,627,81,30),self,@selector(saveSettings:)); save.keyEquivalent=@"\r";
     [self placeContent:material size:material.frame.size]; [self.panel makeKeyAndOrderFront:nil];

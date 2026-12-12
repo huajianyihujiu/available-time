@@ -14,13 +14,14 @@ static const NSTimeInterval ATReminderDuration=8;
 
 @interface ATReminderView : ATCanvas
 @property(copy) NSString *caption;
-@property(copy) NSString *duration;
+@property(copy) NSString *timeText;
+@property BOOL showsClock;
 @end
 
 @implementation ATReminderView
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityRole { return NSAccessibilityStaticTextRole; }
-- (NSString *)accessibilityLabel { return [NSString stringWithFormat:@"%@，%@",self.caption,self.duration]; }
+- (NSString *)accessibilityLabel { return [NSString stringWithFormat:@"%@，%@",self.caption,self.timeText]; }
 
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect bounds=self.bounds;
@@ -28,24 +29,28 @@ static const NSTimeInterval ATReminderDuration=8;
     NSFont *base=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightLight];
     NSFontDescriptor *rounded=[base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
     NSFont *digits=rounded ? [NSFont fontWithDescriptor:rounded size:size] : base;
-    NSColor *orange=[NSColor colorWithSRGBRed:1 green:0.70 blue:0.39 alpha:0.68];
+    NSColor *timeColor=self.showsClock ? [NSColor colorWithSRGBRed:1 green:0.55 blue:0.55 alpha:0.68]
+                                       : [NSColor colorWithSRGBRed:1 green:0.70 blue:0.39 alpha:0.68];
+    NSColor *captionColor=self.showsClock ? [NSColor colorWithSRGBRed:1 green:0.46 blue:0.47 alpha:0.84]
+                                          : [NSColor colorWithSRGBRed:1 green:0.64 blue:0.28 alpha:0.84];
     NSShadow *shadow=[NSShadow new];
-    shadow.shadowColor=[NSColor colorWithSRGBRed:0.36 green:0.15 blue:0.03 alpha:0.30];
+    shadow.shadowColor=self.showsClock ? [NSColor colorWithSRGBRed:0.36 green:0.06 blue:0.08 alpha:0.30]
+                                       : [NSColor colorWithSRGBRed:0.36 green:0.15 blue:0.03 alpha:0.30];
     shadow.shadowBlurRadius=MAX(2,size*0.021);
     shadow.shadowOffset=NSMakeSize(0,-size*0.006);
-    NSDictionary *numbers=@{NSFontAttributeName:digits, NSForegroundColorAttributeName:orange,
+    NSDictionary *numbers=@{NSFontAttributeName:digits, NSForegroundColorAttributeName:timeColor,
                             NSShadowAttributeName:shadow};
     CGFloat labelSize=MIN(30,size*0.115);
     NSDictionary *label=@{NSFontAttributeName:[NSFont systemFontOfSize:labelSize weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName:[NSColor colorWithSRGBRed:1 green:0.64 blue:0.28 alpha:0.84],
+        NSForegroundColorAttributeName:captionColor,
         NSKernAttributeName:@(labelSize*0.15), NSShadowAttributeName:shadow};
     NSSize captionSize=[self.caption sizeWithAttributes:label];
-    CGFloat width=[self.duration sizeWithAttributes:numbers].width;
+    CGFloat width=[self.timeText sizeWithAttributes:numbers].width;
     CGFloat gap=size*0.14;
     CGFloat top=NSMidY(bounds)-(captionSize.height+gap+digits.capHeight)/2;
     CGFloat numberTop=top+captionSize.height+gap-(digits.ascender-digits.capHeight);
     [self.caption drawAtPoint:NSMakePoint(NSMidX(bounds)-captionSize.width/2,top) withAttributes:label];
-    [self.duration drawAtPoint:NSMakePoint(NSMidX(bounds)-width/2,numberTop) withAttributes:numbers];
+    [self.timeText drawAtPoint:NSMakePoint(NSMidX(bounds)-width/2,numberTop) withAttributes:numbers];
 }
 @end
 
@@ -67,10 +72,9 @@ static uint64_t ATReminderInputCount(void) {
 @implementation ATReminderController
 - (void)showDay:(ATDay *)day reason:(NSString *)reason {
     [self hide];
-    NSInteger minutes=day.active ? day.minutes : (NSInteger)ceil(day.restRemaining/60);
-    NSString *duration=[NSString stringWithFormat:@"%02ld:%02ld",minutes/60,minutes%60];
+    NSString *timeText=day.active ? [NSString stringWithFormat:@"%02ld:%02ld",day.minutes/60,day.minutes%60] : day.clockLabel;
     NSString *caption=@"今日剩余时间";
-    if (!day.active) caption=@"剩余休息时间";
+    if (!day.active) caption=@"当前时间";
     else if ([reason isEqualToString:@"returned"]) caption=@"欢迎回来 · 今日剩余";
     else if ([reason isEqualToString:@"preparation"] || (day.preparing && [reason isEqualToString:@"preview"])) {
         caption=@"睡前准备";
@@ -93,7 +97,8 @@ static uint64_t ATReminderInputCount(void) {
             NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorCanJoinAllApplications;
         ATReminderView *view=[[ATReminderView alloc] initWithFrame:NSMakeRect(0,0,NSWidth(frame),NSHeight(frame))];
         view.caption=caption;
-        view.duration=duration;
+        view.timeText=timeText;
+        view.showsClock=!day.active;
         view.wantsLayer=YES;
         panel.contentView=view;
         [panel setFrame:frame display:NO];
@@ -149,7 +154,7 @@ static uint64_t ATReminderInputCount(void) {
         ATReminderView *view=(ATReminderView *)panel.contentView;
         [result addObject:@{@"display":panel.screen.deviceDescription[@"NSScreenNumber"] ?: @0,
             @"frame":NSStringFromRect(panel.frame),@"visible":@(panel.visible),@"windowNumber":@(panel.windowNumber),
-            @"key":@(panel.keyWindow),@"ignoresMouse":@(panel.ignoresMouseEvents),@"caption":view.caption,@"duration":view.duration}];
+            @"key":@(panel.keyWindow),@"ignoresMouse":@(panel.ignoresMouseEvents),@"caption":view.caption,(view.showsClock ? @"clock" : @"duration"):view.timeText}];
     }
     return result;
 }

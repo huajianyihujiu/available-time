@@ -144,7 +144,7 @@ static void milestoneTests(void) {
     check(!evaluate(m,@"20:01",p,YES),@"no duplicate threshold");
     check([evaluate(m,@"22:00",p,YES) isEqual:@"oneHour"],@"1-hour threshold");
     check([evaluate(m,@"22:30",p,YES) isEqual:@"preparation"],@"preparation threshold");
-    check(!evaluate(m,@"23:00",p,YES),@"no reminder during rest");
+    check(!evaluate(m,@"23:00",p,YES),@"bedtime itself is not the first half-hour");
     m=[[ATMilestones alloc] initWithSaved:nil]; check(!evaluate(m,@"22:15",p,YES),@"late startup no old thresholds");
     m=[[ATMilestones alloc] initWithSaved:m.saved]; check(!evaluate(m,@"22:16",p,YES),@"restart no replay");
     check([evaluate(m,@"22:30",p,YES) isEqual:@"preparation"],@"new threshold after restart");
@@ -163,6 +163,50 @@ static void milestoneTests(void) {
     check(!evaluate(m,@"20:00",off,YES),@"disabled milestone silent");
     check(!evaluate(m,@"20:01",p,YES),@"enabling milestone no stale alert");
 }
+static void bedtimeTests(void) {
+    NSDictionary *p=ATDefaultPreferences();
+    ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"22:59",p,YES);
+    NSDate *bed=at(@"23:00");
+    NSCalendar *local=calendar(@"Asia/Shanghai");
+    for (NSInteger i=0;i<=18;i++) {
+        NSDate *boundary=[bed dateByAddingTimeInterval:i*1800];
+        ATDay *before=[ATDay at:[boundary dateByAddingTimeInterval:-1] preferences:p calendar:local];
+        check(![m evaluate:before preferences:p canPresent:YES],@"never fire before a half-hour boundary");
+        ATDay *tick=[ATDay at:[boundary dateByAddingTimeInterval:1.8] preferences:p calendar:local];
+        NSString *reason=[m evaluate:tick preferences:p canPresent:YES];
+        check(i==0 || i==18 ? !reason : [reason isEqual:@"afterBedtime"],@"every half hour across midnight, excluding bedtime and wake");
+        check(![m evaluate:tick preferences:p canPresent:YES],@"one prompt per slot");
+    }
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    check(!evaluate(m,@"00:30",p,YES) && !evaluate(m,@"00:30",p,YES),@"no replay on late start");
+    check(!evaluate(m,@"01:00",p,NO) && !evaluate(m,@"01:00",p,YES),@"skipped slot stays silent after unlocking");
+    check(!evaluate(m,@"02:11",p,YES),@"jump between slots never emits a backlog");
+    check([evaluate(m,@"02:30",p,YES) isEqual:@"afterBedtime"],@"next scheduled time still fires");
+    m=[[ATMilestones alloc] initWithSaved:m.saved];
+    evaluate(m,@"02:29",p,YES);
+    check(!evaluate(m,@"02:30",p,YES),@"restart and clock rollback respect the saved night ledger");
+    check([evaluate(m,@"03:00",p,YES) isEqual:@"afterBedtime"],@"a new slot survives restart");
+    NSMutableDictionary *custom=[p mutableCopy];
+    custom[@"sleep"]=@77;
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"01:16",custom,YES);
+    check(!evaluate(m,@"01:30",custom,YES),@"schedule is not tied to wall-clock half hours");
+    check([evaluate(m,@"01:47",custom,YES) isEqual:@"afterBedtime"],@"first prompt is relative to custom bedtime");
+    check([evaluate(m,@"02:17",custom,YES) isEqual:@"afterBedtime"],@"repeat stays anchored to bedtime");
+    custom[@"wake"]=@107;
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"01:46",custom,YES);
+    check(!evaluate(m,@"01:47",custom,YES),@"wake wins when rest lasts exactly thirty minutes");
+    NSCalendar *ny=calendar(@"America/New_York");
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    [m evaluate:[ATDay at:date(@"2026-11-01T01:29:59-04:00") preferences:p calendar:ny] preferences:p canPresent:YES];
+    for (NSString *stamp in @[@"2026-11-01T01:30:01-04:00",@"2026-11-01T01:00:01-05:00",@"2026-11-01T01:30:01-05:00"]) {
+        ATDay *tick=[ATDay at:date(stamp) preferences:p calendar:ny];
+        check([tick.clockLabel isEqual:[stamp substringWithRange:NSMakeRange(11,5)]],@"clock uses the schedule time zone");
+        check([[m evaluate:tick preferences:p canPresent:YES] isEqual:@"afterBedtime"],@"fall-back hour keeps distinct elapsed slots");
+    }
+}
 static void presenceTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATPresence *r=[ATPresence new];
     check(![r update:at(@"17:00") idle:700 suspended:NO preferences:p],@"idle marks absence");
@@ -180,4 +224,4 @@ static void presenceTests(void) {
     ATPresence *restarted=[ATPresence new]; restarted.lastNotice=r.lastNotice; [restarted suspend:at(@"18:14")];
     check(![restarted update:at(@"18:26") idle:0 suspended:NO preferences:p],@"persisted cooldown after restart");
 }
-int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); milestoneTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }
+int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); milestoneTests(); bedtimeTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }

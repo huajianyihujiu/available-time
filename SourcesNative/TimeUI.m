@@ -9,6 +9,152 @@ NSColor *ATAccent(void) { return [NSColor colorWithSRGBRed:0.31 green:0.57 blue:
 - (BOOL)canBecomeKeyWindow { return self.acceptsKeyboard; }
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
+
+static const NSTimeInterval ATReminderDuration=8;
+
+@interface ATReminderView : ATCanvas
+@property(copy) NSString *caption;
+@property(copy) NSString *duration;
+@end
+
+@implementation ATReminderView
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSString *)accessibilityRole { return NSAccessibilityStaticTextRole; }
+- (NSString *)accessibilityLabel { return [NSString stringWithFormat:@"%@，%@",self.caption,self.duration]; }
+
+- (void)drawRect:(NSRect)dirtyRect {
+    NSRect bounds=self.bounds;
+    CGFloat size=MIN(NSWidth(bounds)*0.175,NSHeight(bounds)*0.27);
+    NSFont *base=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightLight];
+    NSFontDescriptor *rounded=[base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
+    NSFont *digits=rounded ? [NSFont fontWithDescriptor:rounded size:size] : base;
+    NSColor *orange=[NSColor colorWithSRGBRed:1 green:0.70 blue:0.39 alpha:0.68];
+    NSShadow *shadow=[NSShadow new];
+    shadow.shadowColor=[NSColor colorWithSRGBRed:0.36 green:0.15 blue:0.03 alpha:0.30];
+    shadow.shadowBlurRadius=MAX(2,size*0.021);
+    shadow.shadowOffset=NSMakeSize(0,-size*0.006);
+    NSDictionary *numbers=@{NSFontAttributeName:digits, NSForegroundColorAttributeName:orange,
+                            NSShadowAttributeName:shadow};
+    CGFloat labelSize=MIN(30,size*0.115);
+    NSDictionary *label=@{NSFontAttributeName:[NSFont systemFontOfSize:labelSize weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:[NSColor colorWithSRGBRed:1 green:0.64 blue:0.28 alpha:0.84],
+        NSKernAttributeName:@(labelSize*0.15), NSShadowAttributeName:shadow};
+    NSSize captionSize=[self.caption sizeWithAttributes:label];
+    CGFloat width=[self.duration sizeWithAttributes:numbers].width;
+    CGFloat gap=size*0.14;
+    CGFloat top=NSMidY(bounds)-(captionSize.height+gap+digits.capHeight)/2;
+    CGFloat numberTop=top+captionSize.height+gap-(digits.ascender-digits.capHeight);
+    [self.caption drawAtPoint:NSMakePoint(NSMidX(bounds)-captionSize.width/2,top) withAttributes:label];
+    [self.duration drawAtPoint:NSMakePoint(NSMidX(bounds)-width/2,numberTop) withAttributes:numbers];
+}
+@end
+
+// Only compare aggregate press counts. Pointer movement and scrolling leave the reminder alone.
+static uint64_t ATReminderInputCount(void) {
+    CGEventSourceStateID session=kCGEventSourceStateCombinedSessionState;
+    return (uint64_t)CGEventSourceCounterForEventType(session,kCGEventKeyDown)
+        + CGEventSourceCounterForEventType(session,kCGEventFlagsChanged)
+        + CGEventSourceCounterForEventType(session,kCGEventLeftMouseDown)
+        + CGEventSourceCounterForEventType(session,kCGEventRightMouseDown)
+        + CGEventSourceCounterForEventType(session,kCGEventOtherMouseDown);
+}
+
+@interface ATReminderController ()
+@property NSArray<ATPanel *> *windows;
+@property NSTimer *dismissTimer;
+@end
+
+@implementation ATReminderController
+- (void)showDay:(ATDay *)day reason:(NSString *)reason {
+    [self hide];
+    NSInteger minutes=day.active ? day.minutes : (NSInteger)ceil(day.restRemaining/60);
+    NSString *duration=[NSString stringWithFormat:@"%02ld:%02ld",minutes/60,minutes%60];
+    NSString *caption=@"今日剩余时间";
+    if (!day.active) caption=@"剩余休息时间";
+    else if ([reason isEqualToString:@"returned"]) caption=@"欢迎回来 · 今日剩余";
+    else if ([reason isEqualToString:@"preparation"] || (day.preparing && [reason isEqualToString:@"preview"])) {
+        caption=@"睡前准备";
+    }
+
+    NSMutableArray<ATPanel *> *windows=[NSMutableArray new];
+    for (NSScreen *screen in NSScreen.screens) {
+        NSRect frame=screen.frame;
+        ATPanel *panel=[[ATPanel alloc] initWithContentRect:frame
+            styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+        panel.title=@"余时全屏提示";
+        panel.opaque=NO;
+        panel.backgroundColor=NSColor.clearColor;
+        panel.hasShadow=NO;
+        panel.ignoresMouseEvents=YES;
+        panel.hidesOnDeactivate=NO;
+        panel.releasedWhenClosed=NO;
+        panel.level=NSStatusWindowLevel;
+        panel.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|
+            NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorCanJoinAllApplications;
+        ATReminderView *view=[[ATReminderView alloc] initWithFrame:NSMakeRect(0,0,NSWidth(frame),NSHeight(frame))];
+        view.caption=caption;
+        view.duration=duration;
+        view.wantsLayer=YES;
+        panel.contentView=view;
+        [panel setFrame:frame display:NO];
+        [windows addObject:panel];
+    }
+    self.windows=windows;
+    if (!windows.count) return;
+
+    CAKeyframeAnimation *fade=nil;
+    if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        fade=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fade.duration=ATReminderDuration;
+        fade.values=@[@0,@1,@1,@0];
+        fade.keyTimes=@[@0,@(0.22/ATReminderDuration),@(1-0.28/ATReminderDuration),@1];
+        fade.timingFunctions=@[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],
+            [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+            [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn]];
+        fade.fillMode=kCAFillModeBoth;
+        fade.removedOnCompletion=NO;
+    }
+    uint64_t initialInput=ATReminderInputCount();
+    CFTimeInterval deadline=CACurrentMediaTime()+ATReminderDuration;
+    for (ATPanel *panel in windows) {
+        if (fade) [panel.contentView.layer addAnimation:fade forKey:@"reminderFade"];
+        [panel orderFrontRegardless];
+    }
+    __weak ATReminderController *weakSelf=self;
+    self.dismissTimer=[NSTimer timerWithTimeInterval:1.0/30 repeats:YES block:^(NSTimer *timer) {
+        if (CACurrentMediaTime()>=deadline || ATReminderInputCount()!=initialInput) [weakSelf hide];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.dismissTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)hide {
+    [self.dismissTimer invalidate];
+    self.dismissTimer=nil;
+    for (ATPanel *panel in self.windows) [panel close];
+    self.windows=nil;
+}
+
+- (void)dealloc { [self hide]; }
+
+- (BOOL)visible { return self.firstVisibleView!=nil; }
+
+- (NSView *)firstVisibleView {
+    for (ATPanel *panel in self.windows) if (panel.visible) return panel.contentView;
+    return nil;
+}
+
+- (NSArray<NSDictionary *> *)diagnostics {
+    NSMutableArray *result=[NSMutableArray new];
+    for (ATPanel *panel in self.windows) {
+        ATReminderView *view=(ATReminderView *)panel.contentView;
+        [result addObject:@{@"display":panel.screen.deviceDescription[@"NSScreenNumber"] ?: @0,
+            @"frame":NSStringFromRect(panel.frame),@"visible":@(panel.visible),@"windowNumber":@(panel.windowNumber),
+            @"key":@(panel.keyWindow),@"ignoresMouse":@(panel.ignoresMouseEvents),@"caption":view.caption,@"duration":view.duration}];
+    }
+    return result;
+}
+@end
+
 NSTextField *ATLabel(NSView *parent, NSString *text, NSRect frame, CGFloat size, NSColor *color, NSFontWeight weight) {
     NSTextField *field=[NSTextField labelWithString:text]; field.frame=frame;
     field.font=[NSFont systemFontOfSize:size weight:weight]; field.textColor=color;

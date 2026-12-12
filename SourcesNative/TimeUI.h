@@ -17,6 +17,14 @@ NSImage *ATStatusImage(ATDay *day, NSAppearance *appearance);
 @property BOOL acceptsKeyboard;
 @end
 
+@interface ATReminderController : NSObject
+@property(readonly) BOOL visible;
+- (void)showDay:(ATDay *)day reason:(NSString *)reason;
+- (void)hide;
+- (NSArray<NSDictionary *> *)diagnostics;
+- (NSView *)firstVisibleView;
+@end
+
 @interface ATLineController : NSObject
 - (void)update:(ATDay *)day preferences:(NSDictionary *)preferences suspended:(BOOL)suspended;
 - (void)hide;

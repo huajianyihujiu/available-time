@@ -35,6 +35,65 @@ static void statusImageTests(NSDictionary *prefs, NSCalendar *cal, NSString *out
         [[render representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
     }
 }
+static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output) {
+    ATReminderController *reminder=[ATReminderController new];
+    NSDate *now=[[NSISO8601DateFormatter new] dateFromString:@"2026-10-25T17:20:00+08:00"];
+    ATDay *day=[ATDay at:now preferences:prefs calendar:cal];
+    [reminder showDay:day reason:@"returned"];
+    NSView *view=reminder.firstVisibleView;
+    check(reminder.visible && view.window.visible,@"return reminder appears");
+    check([view.accessibilityLabel hasSuffix:@"，05:40"],@"remaining hours and minutes are zero-padded");
+    for (NSScreen *screen in NSScreen.screens) {
+        NSInteger matches=0;
+        for (NSWindow *window in NSApp.windows) {
+            if (!window.visible || !NSEqualRects(window.frame,screen.frame)) continue;
+            matches++;
+            check(!window.opaque && !window.hasShadow && window.backgroundColor.alphaComponent==0,@"no backdrop or card shadow");
+            check(window.ignoresMouseEvents && !window.canBecomeKeyWindow && !window.keyWindow,@"desktop keeps mouse and keyboard");
+            check((window.collectionBehavior & NSWindowCollectionBehaviorFullScreenAuxiliary)!=0,@"can accompany full-screen apps");
+        }
+        check(matches==1,@"one edge-to-edge reminder on each display");
+    }
+    [view layoutSubtreeIfNeeded];
+    NSBitmapImageRep *rep=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    NSInteger width=rep.pixelsWide,height=rep.pixelsHigh;
+    NSInteger left=width,right=0,top=height,bottom=0,ink=0,orange=0;
+    CGFloat peak=0;
+    CGFloat extent=MIN(width/1.5,height);
+    NSInteger step=MAX(1,(NSInteger)(extent/300));
+    for (NSInteger y=0;y<height;y+=step) for (NSInteger x=0;x<width;x+=step) {
+        NSColor *pixel=[rep colorAtX:x y:y];
+        CGFloat alpha=pixel.alphaComponent;
+        peak=MAX(peak,alpha);
+        if (alpha<=0.01) continue;
+        left=MIN(left,x); right=MAX(right,x); top=MIN(top,y); bottom=MAX(bottom,y);
+        if (alpha>0.2) {
+            ink++;
+            NSColor *c=[pixel colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            if (c.redComponent>0.8 && c.greenComponent>0.48 && c.redComponent-c.greenComponent>0.15 &&
+                c.greenComponent-c.blueComponent>0.15 && c.blueComponent>0.18) orange++;
+        }
+    }
+    check(ink>100 && peak<0.95,@"large translucent text is visible");
+    check(orange>ink*0.75,@"most visible lettering is pale orange");
+    check(left>0 && right<width-1 && top>0 && bottom<height-1,@"screen edges stay clear");
+    check(right-left>extent*0.45 && bottom-top>extent*0.18,@"time reads at display scale in either orientation");
+    check(fabs((left+right)*0.5-width*0.5)<width*0.08 && fabs((top+bottom)*0.5-height*0.5)<height*0.08,@"time is centered");
+    NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    check([png writeToFile:[output stringByAppendingString:@".reminder.png"] atomically:YES],@"export reminder with alpha");
+    for (NSArray *sample in @[@[@"20:00",@"threeHours",@"03:00"],@[@"22:00",@"oneHour",@"01:00"],
+                              @[@"22:30",@"preparation",@"00:30"],@[@"03:30",@"preview",@"04:30"],
+                              @[@"22:59",@"preview",@"00:01"],@[@"08:00",@"preview",@"15:00"]]) {
+        NSString *stamp=[NSString stringWithFormat:@"2026-10-25T%@:00+08:00",sample[0]];
+        ATDay *item=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:stamp] preferences:prefs calendar:cal];
+        [reminder showDay:item reason:sample[1]];
+        check([reminder.firstVisibleView.accessibilityLabel hasSuffix:[@"，" stringByAppendingString:sample[2]]],@"reminder announces the correct remaining time");
+    }
+    check(reminder.visible && [reminder diagnostics].count==NSScreen.screens.count,@"repeated requests replace the previous reminder");
+    [reminder hide];
+    check(!reminder.visible && !view.window.visible && !reminder.firstVisibleView,@"dismissal removes all reminder content");
+}
 int main(int argc, const char *argv[]) { @autoreleasepool {
     NSString *output=argc>1 ? @(argv[1]) : @".build/native/line-transition-samples.json";
     NSApplication *app=NSApplication.sharedApplication; [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -106,6 +165,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         if (![d[@"reduceMotion"] boolValue]) check([d[@"waterDuration"] doubleValue]>0 && [d[@"waterDuration"] doubleValue]<[normalByDisplay[d[@"display"]][@"waterDuration"] doubleValue] && [d[@"spectrumAnimations"] count]==1 && [d[@"linePulseDuration"] doubleValue]==0 && [d[@"lineModelOpacity"] doubleValue]==1,@"resume restores crimson motion while the whole line stays bright");
     }
     [line hide];
+    reminderTests(prefs,cal,output);
     [[NSJSONSerialization dataWithJSONObject:samples options:NSJSONWritingPrettyPrinted error:nil] writeToFile:output atomically:YES];
-    printf("PASS: %ld native status-image and line-controller checks\n",(long)checks);
+    printf("PASS: %ld native battery, line and reminder checks\n",(long)checks);
 } return 0; }

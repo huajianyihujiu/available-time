@@ -9,20 +9,18 @@
 @property ATPresence *presence;
 @property NSStatusItem *status;
 @property ATPanel *panel;
+@property ATReminderController *reminder;
 @property ATLineController *line;
 @property NSMutableDictionary<NSString *,NSControl *> *controls;
 @property NSMutableArray *observers;
 @property NSTimer *timer;
-@property NSTimer *dismissTimer;
 @property(nullable) NSDate *previewDate;
 @property(nullable) NSString *diagnosticPath;
 @property(nullable) NSString *renderPath;
-@property(nullable) NSString *reason;
 @property NSString *lastBattery;
 @property BOOL locked;
 @property BOOL asleep;
 @property BOOL inactive;
-@property BOOL automatic;
 @property BOOL editing;
 @property os_log_t log;
 @end
@@ -55,6 +53,7 @@
     // Notifications cover subsequent transitions; the session snapshot seeds a launch while locked.
     self.locked=[session[@"CGSSessionScreenIsLocked"] boolValue];
     self.inactive=session[(__bridge NSString *)kCGSessionOnConsoleKey] && ![session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue];
+    self.reminder=[ATReminderController new];
     self.line=[ATLineController new];
     self.status=[NSStatusBar.systemStatusBar statusItemWithLength:72];
     self.status.button.target=self; self.status.button.action=@selector(toggle:);
@@ -75,7 +74,7 @@
     id global=[NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown handler:^(NSEvent *e) { [weak dismissIfOutside]; }];
     if (global) [self.observers addObject:global];
     id local=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown|NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
-        if (e.type==NSEventTypeKeyDown && e.keyCode==53) { [weak close:nil]; return nil; }
+        if (e.type==NSEventTypeKeyDown && e.keyCode==53 && weak.panel.visible) { [weak close:nil]; return nil; }
         if (e.type!=NSEventTypeKeyDown) [weak dismissIfOutside]; return e;
     }];
     if (local) [self.observers addObject:local];
@@ -145,33 +144,29 @@
         @"statusAppearance":self.status.button.effectiveAppearance.name,@"statusImageDescription":self.status.button.image.accessibilityDescription ?: @"",
         @"lowResource":@(self.day.lowResource),@"blocks":@(self.day.blocks.count),@"preferences":self.preferences,
         @"suspended":@(self.suspended),@"idleSeconds":@(isfinite(idle)?idle:0),@"panelVisible":@(self.panel.visible),
-        @"automatic":@(self.automatic),@"editing":@(self.editing),@"panelKey":@(self.panel.keyWindow),@"panelFrame":NSStringFromRect(self.panel.frame),
+        @"automatic":@(self.reminder.visible),@"reminders":[self.reminder diagnostics],
+        @"editing":@(self.editing),@"panelKey":@(self.panel.keyWindow),@"panelFrame":NSStringFromRect(self.panel.frame),
         @"statusFrame":NSStringFromRect(self.status.button.window.frame),@"statusWindowNumber":@(self.status.button.window.windowNumber),
         @"panelWindowNumber":@(self.panel.windowNumber),@"topLines":[self.line diagnostics]};
     [[NSJSONSerialization dataWithJSONObject:d options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:nil] writeToFile:self.diagnosticPath atomically:YES];
 }
 
-- (void)toggle:(id)sender { if (self.panel.visible && !self.automatic) [self close:nil]; else [self showManual:nil]; }
+- (void)toggle:(id)sender { if (self.panel.visible) [self close:nil]; else [self showManual:nil]; }
 - (void)showManual:(id)sender {
-    self.automatic=NO; self.editing=NO; self.reason=nil; [self.dismissTimer invalidate];
+    [self.reminder hide];
+    self.editing=NO;
     self.panel.acceptsKeyboard=YES; [self buildHome]; [self.panel makeKeyAndOrderFront:nil];
     [self event:@"panel.manual" extra:@{}];
 }
 - (void)close:(id)sender {
+    [self.reminder hide];
     if (self.panel.visible) [self event:@"panel.closed" extra:@{}];
-    [self.dismissTimer invalidate]; [self.panel orderOut:nil]; self.automatic=NO; self.editing=NO; self.reason=nil;
+    [self.panel orderOut:nil]; self.editing=NO;
 }
 - (void)prompt:(NSString *)reason {
-    if (self.suspended || self.editing || (self.panel.visible && !self.automatic)) return;
-    self.reason=reason; self.automatic=YES; self.panel.acceptsKeyboard=NO;
-    [self buildHome]; [self scheduleDismiss]; [self event:@"panel.reminder" extra:@{@"reason":reason}];
-}
-- (void)scheduleDismiss {
-    [self.dismissTimer invalidate]; __weak ATApp *weak=self;
-    self.dismissTimer=[NSTimer scheduledTimerWithTimeInterval:8 repeats:NO block:^(NSTimer *t) {
-        if (!weak.automatic) return;
-        if (NSPointInRect(NSEvent.mouseLocation,weak.panel.frame)) [weak scheduleDismiss]; else [weak close:nil];
-    }];
+    if (self.suspended || self.editing || self.panel.visible) return;
+    [self.reminder showDay:self.day reason:reason];
+    [self event:@"reminder.shown" extra:@{@"reason":reason}];
 }
 - (void)dismissIfOutside {
     if (!self.panel.visible || NSPointInRect(NSEvent.mouseLocation,self.panel.frame)) return;
@@ -194,29 +189,23 @@
     [self.panel setFrameOrigin:NSMakePoint(x,MAX(NSMinY(visible)+8,top-actual.height))];
     [self.panel orderFrontRegardless];
 }
-- (NSString *)reasonTitle {
-    return @{@"returned":@"欢迎回来",@"threeHours":@"今天还剩 3 小时",@"oneHour":@"今天还剩 1 小时",@"preparation":@"进入睡前准备时段",@"preview":@"轻提示预览"}[self.reason];
-}
-- (NSString *)reasonDetail {
-    return @{@"returned":@"看看余下的时间，再安排下一件事。",@"threeHours":@"可以为接下来的安排留出余量。",@"oneHour":@"留一点时间，慢慢收尾。",@"preparation":@"留出休息前的准备时间。",@"preview":@"提示会自动收起，不打断正在做的事。"}[self.reason];
-}
 - (void)buildHome {
     NSInteger rows=(self.day.blocks.count+9)/10;
-    CGFloat gridTop=self.reason ? 166 : 132;
+    CGFloat gridTop=132;
     CGFloat gridHeight=MAX(0,rows*26-5);
     CGFloat gridBottom=gridTop+gridHeight;
     CGFloat height=gridBottom+73;
     NSVisualEffectView *material=ATMaterial(NSMakeSize(348,height));
     ATCanvas *v=[[ATCanvas alloc] initWithFrame:material.bounds]; [material addSubview:v];
     ATLabel(v,@"余时",NSMakeRect(20,16,60,22),14,ATAccent(),NSFontWeightMedium);
-    if (self.automatic || self.previewDate)
-        ATLabel(v,self.automatic ? @"约 8 秒后收起" : @"预览",NSMakeRect(76,19,150,17),10,NSColor.secondaryLabelColor,NSFontWeightRegular);
+    if (self.previewDate)
+        ATLabel(v,@"预览",NSMakeRect(76,19,150,17),10,NSColor.secondaryLabelColor,NSFontWeightRegular);
     NSButton *settings=ATButton(v,@"",NSMakeRect(246,12,26,28),self,@selector(settings:));
     settings.bordered=NO; settings.image=[NSImage imageWithSystemSymbolName:@"slider.horizontal.3" accessibilityDescription:@"设置"]; settings.accessibilityLabel=@"设置";
     NSButton *more=ATButton(v,@"•••",NSMakeRect(276,12,26,28),self,@selector(more:)); more.bordered=NO; more.accessibilityLabel=@"更多";
     NSButton *close=ATButton(v,@"",NSMakeRect(306,12,24,28),self,@selector(close:)); close.bordered=NO;
     close.image=[NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"收起"]; close.accessibilityLabel=@"收起";
-    NSString *title=self.reason ? [self reasonTitle] : (self.day.active ? (self.day.preparing ? @"睡前准备 · 剩余可用时间" : @"今日剩余可用时间") : @"现在是休息时段");
+    NSString *title=self.day.active ? (self.day.preparing ? @"睡前准备 · 剩余可用时间" : @"今日剩余可用时间") : @"现在是休息时段";
     ATLabel(v,title,NSMakeRect(20,52,244,19),12,NSColor.secondaryLabelColor,NSFontWeightMedium);
     if (self.day.active) {
         NSString *percentage=self.day.percentageLabel;
@@ -234,7 +223,6 @@
         hero.attributedStringValue=at;
     } else hero.stringValue=@"休息";
     hero.accessibilityLabel=self.day.durationLabel;
-    if (self.reason) ATLabel(v,[self reasonDetail],NSMakeRect(20,126,308,30),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
     ATGridView *grid=[[ATGridView alloc] initWithFrame:NSMakeRect(20,gridTop,308,gridHeight)]; grid.day=self.day; [v addSubview:grid];
     NSString *startLabel=self.day.active ? [NSString stringWithFormat:@"%@ 起床",[self clock:self.day.start]] : [NSString stringWithFormat:@"%@ 开始下一段",[self clock:self.day.nextStart]];
     ATLabel(v,startLabel,NSMakeRect(20,gridBottom+8,174,18),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
@@ -248,7 +236,7 @@
 
 - (void)more:(NSButton *)button {
     NSMenu *menu=[NSMenu new]; menu.autoenablesItems=NO;
-    NSMenuItem *preview=[menu addItemWithTitle:@"预览轻提示" action:@selector(preview:) keyEquivalent:@""]; preview.target=self;
+    NSMenuItem *preview=[menu addItemWithTitle:@"预览全屏提示" action:@selector(preview:) keyEquivalent:@""]; preview.target=self;
     NSMenuItem *line=[menu addItemWithTitle:[self.preferences[@"topLine"] boolValue] ? @"隐藏顶部进度线" : @"显示顶部进度线" action:@selector(toggleLine:) keyEquivalent:@""]; line.target=self;
     [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *quit=[menu addItemWithTitle:@"退出余时" action:@selector(terminate:) keyEquivalent:@""]; quit.target=NSApp;
@@ -279,7 +267,8 @@
     [view addSubview:p]; self.controls[key]=p;
 }
 - (void)settings:(id)sender {
-    self.editing=YES; self.automatic=NO; self.reason=nil; self.panel.acceptsKeyboard=YES; [self.dismissTimer invalidate]; [self.controls removeAllObjects];
+    [self.reminder hide];
+    self.editing=YES; self.panel.acceptsKeyboard=YES; [self.controls removeAllObjects];
     NSVisualEffectView *material=ATMaterial(NSMakeSize(380,672));
     ATCanvas *v=[[ATCanvas alloc] initWithFrame:material.bounds]; [material addSubview:v];
     ATLabel(v,@"作息与提醒",NSMakeRect(24,23,240,26),15,NSColor.labelColor,NSFontWeightMedium);
@@ -298,15 +287,15 @@
     [self check:v key:@"topLine" title:@"屏幕顶部细进度线" y:239];
     [self picker:v key:@"thickness" title:@"线条粗细" y:269 values:@[@1,@2,@3] suffix:@" 点"];
     ATLabel(v,@"回到电脑时",NSMakeRect(24,312,300,20),11,NSColor.secondaryLabelColor,NSFontWeightMedium);
-    [self check:v key:@"returnReminder" title:@"展开轻提示" y:338];
+    [self check:v key:@"returnReminder" title:@"显示全屏时间提示" y:338];
     [self picker:v key:@"away" title:@"离开多久后提醒" y:369 values:@[@5,@10,@15,@30,@60] suffix:@" 分钟"];
     [self picker:v key:@"cooldown" title:@"两次返回提示至少间隔" y:402 values:@[@15,@30,@60,@120] suffix:@" 分钟"];
     ATLabel(v,@"少量节点提醒",NSMakeRect(24,446,300,20),11,NSColor.secondaryLabelColor,NSFontWeightMedium);
     [self check:v key:@"threeHours" title:@"剩余 3 小时" y:472];
     [self check:v key:@"oneHour" title:@"剩余 1 小时" y:499];
     [self check:v key:@"preparationReminder" title:@"进入睡前准备" y:526];
-    ATLabel(v,@"每个节点每天一次。休息、锁屏及离开期间不弹出；提示自动收起，不抢键盘焦点。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
-    ATButton(v,@"预览轻提示",NSMakeRect(20,627,120,30),self,@selector(preview:));
+    ATLabel(v,@"每个节点每天提醒一次。休息、锁屏或离开时暂停提醒。点击鼠标或按任意键可关闭，约 8 秒后自动消失。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
+    ATButton(v,@"预览全屏提示",NSMakeRect(20,627,120,30),self,@selector(preview:));
     NSButton *save=ATButton(v,@"保存",NSMakeRect(279,627,81,30),self,@selector(saveSettings:)); save.keyEquivalent=@"\r";
     [self placeContent:material size:material.frame.size]; [self.panel makeKeyAndOrderFront:nil];
     [self event:@"panel.settings" extra:@{}];
@@ -326,8 +315,9 @@
     [self savePreferences:p]; [self showManual:nil];
 }
 - (void)renderPanel {
-    if (!self.panel.visible) [self showManual:nil];
-    NSView *v=self.panel.contentView; [v layoutSubtreeIfNeeded];
+    NSView *v=self.reminder.firstVisibleView ?: (self.panel.visible ? self.panel.contentView : nil);
+    if (!v) return;
+    [v layoutSubtreeIfNeeded];
     NSBitmapImageRep *rep=[v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
     [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:self.renderPath atomically:YES];
     NSImage *assignedImage=self.status.button.image;
@@ -339,7 +329,7 @@
     NSBitmapImageRep *battery=[NSBitmapImageRep imageRepWithData:statusPreview.TIFFRepresentation];
     [[battery representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[self.renderPath stringByAppendingString:@".status.png"] atomically:YES];
 }
-- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)flag { [self showManual:nil]; return NO; }
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)flag { return NO; }
 @end
 
 int main(int argc,const char *argv[]) {

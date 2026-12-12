@@ -11,6 +11,58 @@ static NSCalendar *calendar(NSString *zone) {
 }
 static ATDay *day(NSString *clock, NSDictionary *p) { return [ATDay at:at(clock) preferences:p calendar:calendar(@"Asia/Shanghai")]; }
 static NSString *evaluate(ATMilestones *m, NSString *clock, NSDictionary *p, BOOL present) { return [m evaluate:day(clock,p) preferences:p canPresent:present]; }
+static void preferenceTests(void) {
+    check(ATPreferencesStore(NO)==NSUserDefaults.standardUserDefaults,@"production uses standard preferences");
+    NSUserDefaults *preview=ATPreferencesStore(YES);
+    check(preview && preview!=NSUserDefaults.standardUserDefaults,@"preview isolated from production store");
+    NSDictionary *defaults=ATDefaultPreferences();
+    for (id invalid in @[@{},NSNull.null,@"bad",@[],@42]) {
+        check(!ATPreferencesValid(invalid),@"reject missing or malformed settings");
+    }
+    for (NSString *key in defaults) {
+        NSMutableDictionary *bad=[defaults mutableCopy];
+        [bad removeObjectForKey:key];
+        check(!ATPreferencesValid(bad),key);
+        for (id value in @[@"1",NSNull.null,@(NAN),@(INFINITY),@(-INFINITY)]) {
+            bad[key]=value;
+            check(!ATPreferencesValid(bad),key);
+        }
+    }
+    for (NSString *key in @[@"wake",@"sleep",@"away",@"cooldown",@"preparation",@"thickness"]) {
+        NSMutableDictionary *p=[defaults mutableCopy];
+        for (NSNumber *v in @[@YES,@NO]) {
+            p[key]=v;
+            check(!ATPreferencesValid(p),@"Boolean is not a duration or thickness");
+        }
+        p[key]=@([defaults[key] doubleValue]+0.25);
+        check(ATPreferencesValid(p)==[key isEqual:@"thickness"],@"only thickness accepts fractions");
+    }
+    for (NSString *key in @[@"topLine",@"returnReminder",@"threeHours",@"oneHour",@"preparationReminder"]) {
+        NSMutableDictionary *p=[defaults mutableCopy];
+        for (NSNumber *v in @[@YES,@NO,@0,@1,@1.0,@0.0,@2,@(-1),@0.5]) {
+            p[key]=v;
+            check(ATPreferencesValid(p)==(v.doubleValue==0 || v.doubleValue==1),key);
+        }
+    }
+    for (NSString *key in @[@"wake",@"topLine",@"thickness"]) {
+        NSMutableDictionary *p=[defaults mutableCopy];
+        NSString *number=[key isEqual:@"thickness"] ? @"6.0000000000000000001" : @"1.0000000000000000001";
+        p[key]=[NSDecimalNumber decimalNumberWithString:number];
+        check(!ATPreferencesValid(p),@"no rounding through double at a decimal boundary");
+        p[key]=[NSDecimalNumber decimalNumberWithString:@"1.000"];
+        check(ATPreferencesValid(p),@"allow an exact decimal one");
+    }
+    for (NSInteger i=0;i<1440;i++) {
+        NSMutableDictionary *p=[defaults mutableCopy];
+        p[@"wake"]=@(i); p[@"sleep"]=@((i+155)%1440); p[@"future.key"]=@[@"x"];
+        p[@"away"]=@(1.0+i%120); p[@"cooldown"]=@(10.0+i%111);
+        p[@"preparation"]=@(5.0+i%116); p[@"thickness"]=@(0.5+(i%23)*0.25);
+        NSDictionary *snapshot=[p copy];
+        check(ATPreferencesValid(p) && [snapshot isEqual:p],@"valid old settings unchanged");
+        p[@"wake"]=@(i+0.125);
+        check(!ATPreferencesValid(p),@"fractional waking minute");
+    }
+}
 static void resourceTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATDay *d=day(@"17:20",p);
     check(ATPreferencesValid(p),@"defaults valid");
@@ -128,4 +180,4 @@ static void presenceTests(void) {
     ATPresence *restarted=[ATPresence new]; restarted.lastNotice=r.lastNotice; [restarted suspend:at(@"18:14")];
     check(![restarted update:at(@"18:26") idle:0 suspended:NO preferences:p],@"persisted cooldown after restart");
 }
-int main(void) { @autoreleasepool { resourceTests(); restAndHourTests(); milestoneTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }
+int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); milestoneTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }

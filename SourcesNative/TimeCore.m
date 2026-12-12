@@ -1,20 +1,46 @@
 #import "TimeCore.h"
 #include <math.h>
 
+NSUserDefaults *ATPreferencesStore(BOOL preview) {
+    return preview ? [[NSUserDefaults alloc] initWithSuiteName:@"com.lishangrong.availabletime.preview"]
+                   : NSUserDefaults.standardUserDefaults;
+}
+
 NSDictionary *ATDefaultPreferences(void) {
     return @{ @"wake": @480, @"sleep": @1380, @"preparation": @30,
               @"topLine": @YES, @"thickness": @2, @"returnReminder": @YES,
               @"away": @10, @"cooldown": @30, @"threeHours": @YES,
               @"oneHour": @YES, @"preparationReminder": @YES };
 }
-BOOL ATPreferencesValid(NSDictionary *p) {
-    for (NSString *key in ATDefaultPreferences()) if (![p[key] isKindOfClass:NSNumber.class]) return NO;
-    NSInteger wake=[p[@"wake"] integerValue], sleep=[p[@"sleep"] integerValue];
-    return wake>=0 && wake<1440 && sleep>=0 && sleep<1440 && wake!=sleep
-        && [p[@"preparation"] integerValue]>=5 && [p[@"preparation"] integerValue]<=120
-        && [p[@"away"] integerValue]>=1 && [p[@"away"] integerValue]<=120
-        && [p[@"cooldown"] integerValue]>=10 && [p[@"cooldown"] integerValue]<=120
-        && isfinite([p[@"thickness"] doubleValue]) && [p[@"thickness"] doubleValue]>=0.5 && [p[@"thickness"] doubleValue]<=6;
+static BOOL ATNumberInRange(id value, double min, double max, BOOL whole) {
+    if (![value isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID()) return NO;
+    double n=[value doubleValue];
+    if (!isfinite(n) || n<min || n>max || (whole && trunc(n)!=n)) return NO;
+    if (![value isKindOfClass:NSDecimalNumber.class]) return YES;
+    NSDecimal exact=[value decimalValue], lower=@(min).decimalValue, upper=@(max).decimalValue;
+    if (NSDecimalCompare(&exact,&lower)==NSOrderedAscending ||
+        NSDecimalCompare(&exact,&upper)==NSOrderedDescending) return NO;
+    if (!whole) return YES;
+    NSDecimal integer=@((NSInteger)n).decimalValue;
+    return NSDecimalCompare(&exact,&integer)==NSOrderedSame;
+}
+
+BOOL ATPreferencesValid(id value) {
+    if (![value isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary *p=value;
+    for (NSString *key in @[@"topLine",@"returnReminder",@"threeHours",@"oneHour",@"preparationReminder"]) {
+        NSNumber *flag=p[key];
+        if (![flag isKindOfClass:NSNumber.class]) return NO;
+        if (CFGetTypeID((__bridge CFTypeRef)flag)!=CFBooleanGetTypeID() && !ATNumberInRange(flag,0,1,YES)) return NO;
+    }
+    return ATNumberInRange(p[@"wake"],0,1439,YES)
+        && ATNumberInRange(p[@"sleep"],0,1439,YES)
+        && ![p[@"wake"] isEqualToNumber:p[@"sleep"]]
+        && ATNumberInRange(p[@"preparation"],5,120,YES)
+        && ATNumberInRange(p[@"away"],1,120,YES)
+        && ATNumberInRange(p[@"cooldown"],10,120,YES)
+        && ATNumberInRange(p[@"thickness"],0.5,6,NO);
 }
 NSString *ATClock(NSDate *date, NSCalendar *calendar) {
     NSDateFormatter *f=[NSDateFormatter new]; f.dateFormat=@"HH:mm"; f.timeZone=calendar.timeZone; return [f stringFromDate:date];

@@ -4,6 +4,8 @@ APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODE="${1:-core}"
 case "$MODE" in core|--ui) ;; *) echo "Unknown test mode: $MODE" >&2; exit 2;; esac
 cd "$APP_ROOT"
+python3 -I -B script/check.py lint
+python3 -I -B TestsNative/repository_tests.py
 mkdir -p .build/native
 export CLANG_MODULE_CACHE_PATH="$APP_ROOT/.build/NativeModules"
 xcrun clang -fobjc-arc -fmodules -Wall -Wextra -mmacosx-version-min=14.0 \

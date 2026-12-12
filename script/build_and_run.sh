@@ -1,11 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PLAN=0
+if [[ "${1:-}" == "--plan" ]]; then PLAN=1; shift; fi
 MODE="${1:-run}"
 if [[ $# -gt 0 ]]; then shift; fi
 case "$MODE" in run|--verify|--build|--preview|--logs|--telemetry|--debug) ;; *) echo "Unknown mode: $MODE" >&2; exit 2;; esac
 cd "$APP_ROOT"
-if [[ "$MODE" != "--build" ]]; then pkill -x AvailableTime >/dev/null 2>&1 || true; fi
+STOP=1
+if [[ "$MODE" == "--build" ]]; then STOP=0; fi
+if (( PLAN )); then
+    printf '{"mode":"%s","stops_process":%d,"writes":[".build","dist"]}\n' "$MODE" "$STOP"
+    exit 0
+fi
+if (( STOP )); then pkill -x AvailableTime >/dev/null 2>&1 || true; fi
 mkdir -p .build/native
 export CLANG_MODULE_CACHE_PATH="$APP_ROOT/.build/NativeModules"
 xcrun clang -fobjc-arc -fmodules -O2 -Wall -Wextra -Wno-unused-parameter \
@@ -27,10 +35,10 @@ if [[ ! -f "$APP_ROOT/dist/AppIcon.icns" ]]; then
     iconutil -c icns "$APP_ROOT/dist/AppIcon.iconset" -o "$APP_ROOT/dist/AppIcon.icns"
 fi
 cp "$APP_ROOT/dist/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-if [[ -f THIRD_PARTY_NOTICES.md ]]; then cp THIRD_PARTY_NOTICES.md "$APP_BUNDLE/Contents/Resources/"; fi
+cp THIRD_PARTY_NOTICES.md "$APP_BUNDLE/Contents/Resources/"
 plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 codesign --force --sign - --identifier com.lishangrong.availabletime "$APP_BUNDLE"
-codesign --verify --deep --strict "$APP_BUNDLE"
+python3 -I -B script/check.py package "$APP_BUNDLE"
 case "$MODE" in
     --build) ;;
     --preview) open -g -n "$APP_BUNDLE" --args --preview-clock=2026-10-25T17:20:00+08:00 --show-panel "$@" ;;

@@ -1,8 +1,9 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
+NSUserDefaults *ATPreferencesStore(BOOL preview);
 NSDictionary *ATDefaultPreferences(void);
-BOOL ATPreferencesValid(NSDictionary *p);
+BOOL ATPreferencesValid(id _Nullable value);
 NSString *ATClock(NSDate *date, NSCalendar *calendar);
 
 @interface ATDay : NSObject

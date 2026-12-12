@@ -43,7 +43,7 @@
         if ([arg isEqual:@"--preview-settings"]) showSettings=YES;
     }
     self.log=os_log_create("com.lishangrong.availabletime","Lifecycle");
-    self.defaults=self.previewDate ? [[NSUserDefaults alloc] initWithSuiteName:@"com.lishangrong.availabletime.preview"] : NSUserDefaults.standardUserDefaults;
+    self.defaults=ATPreferencesStore(self.previewDate!=nil);
     NSDictionary *saved=[self.defaults dictionaryForKey:@"preferences.v1"];
     self.preferences=ATPreferencesValid(saved) ? saved : ATDefaultPreferences();
     self.milestones=[[ATMilestones alloc] initWithSaved:[self.defaults dictionaryForKey:@"milestones.v1"]];

@@ -173,27 +173,36 @@ static void bedtimeTests(void) {
         NSDate *boundary=[bed dateByAddingTimeInterval:i*1800];
         ATDay *before=[ATDay at:[boundary dateByAddingTimeInterval:-1] preferences:p calendar:local];
         check(![m evaluate:before preferences:p canPresent:YES],@"never fire before a half-hour boundary");
+        check(before.persistentClock==(i>2),@"clock remains from one hour after bedtime right up to wake");
         ATDay *tick=[ATDay at:[boundary dateByAddingTimeInterval:1.8] preferences:p calendar:local];
         NSString *reason=[m evaluate:tick preferences:p canPresent:YES];
-        check(i==0 || i==18 ? !reason : [reason isEqual:@"afterBedtime"],@"every half hour across midnight, excluding bedtime and wake");
-        check(![m evaluate:tick preferences:p canPresent:YES],@"one prompt per slot");
+        check(i==1 ? [reason isEqual:@"afterBedtime"] : !reason,@"only the first half hour emits a transient prompt");
+        check(tick.persistentClock==(i>=2 && i<18),@"clock follows the entire interval across midnight");
+        check(![m evaluate:tick preferences:p canPresent:YES],@"no duplicate transient prompts");
     }
     m=[[ATMilestones alloc] initWithSaved:nil];
-    check(!evaluate(m,@"00:30",p,YES) && !evaluate(m,@"00:30",p,YES),@"no replay on late start");
-    check(!evaluate(m,@"01:00",p,NO) && !evaluate(m,@"01:00",p,YES),@"skipped slot stays silent after unlocking");
-    check(!evaluate(m,@"02:11",p,YES),@"jump between slots never emits a backlog");
-    check([evaluate(m,@"02:30",p,YES) isEqual:@"afterBedtime"],@"next scheduled time still fires");
+    check(!evaluate(m,@"23:30",p,YES) && !evaluate(m,@"23:30",p,YES),@"no replay on late start");
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"23:26",p,YES);
+    check(!evaluate(m,@"23:30",p,NO) && !evaluate(m,@"23:30",p,YES),@"skipped slot stays silent after unlocking");
     m=[[ATMilestones alloc] initWithSaved:m.saved];
-    evaluate(m,@"02:29",p,YES);
-    check(!evaluate(m,@"02:30",p,YES),@"restart and clock rollback respect the saved night ledger");
-    check([evaluate(m,@"03:00",p,YES) isEqual:@"afterBedtime"],@"a new slot survives restart");
+    evaluate(m,@"23:29",p,YES);
+    check(!evaluate(m,@"23:30",p,YES),@"restart and clock rollback respect the saved half-hour ledger");
+    check(!evaluate(m,@"00:00",p,NO) && day(@"00:00",p).persistentClock,@"one hour starts a clock independent of prompt eligibility");
+    check(!evaluate(m,@"02:11",p,YES) && day(@"02:11",p).persistentClock,@"return between slots shows a live clock without backlog");
+    m=[[ATMilestones alloc] initWithSaved:m.saved];
+    check(!evaluate(m,@"02:30",p,YES) && day(@"02:30",p).persistentClock,@"restart during the night requires no new milestone");
+    check(![m.consumed containsObject:@"afterBedtime-60"],@"continuous display does not write repeated slots");
     NSMutableDictionary *custom=[p mutableCopy];
     custom[@"sleep"]=@77;
     m=[[ATMilestones alloc] initWithSaved:nil];
     evaluate(m,@"01:16",custom,YES);
     check(!evaluate(m,@"01:30",custom,YES),@"schedule is not tied to wall-clock half hours");
     check([evaluate(m,@"01:47",custom,YES) isEqual:@"afterBedtime"],@"first prompt is relative to custom bedtime");
-    check([evaluate(m,@"02:17",custom,YES) isEqual:@"afterBedtime"],@"repeat stays anchored to bedtime");
+    check(!day(@"02:16",custom).persistentClock && day(@"02:17",custom).persistentClock,@"one hour is anchored to custom bedtime");
+    check(!evaluate(m,@"02:17",custom,YES),@"no transient prompt on entering persistent mode");
+    custom[@"wake"]=@137;
+    check(!day(@"02:17",custom).persistentClock,@"wake wins at exactly one hour of rest");
     custom[@"wake"]=@107;
     m=[[ATMilestones alloc] initWithSaved:nil];
     evaluate(m,@"01:46",custom,YES);
@@ -203,8 +212,8 @@ static void bedtimeTests(void) {
     [m evaluate:[ATDay at:date(@"2026-11-01T01:29:59-04:00") preferences:p calendar:ny] preferences:p canPresent:YES];
     for (NSString *stamp in @[@"2026-11-01T01:30:01-04:00",@"2026-11-01T01:00:01-05:00",@"2026-11-01T01:30:01-05:00"]) {
         ATDay *tick=[ATDay at:date(stamp) preferences:p calendar:ny];
-        check([tick.clockLabel isEqual:[stamp substringWithRange:NSMakeRange(11,5)]],@"clock uses the schedule time zone");
-        check([[m evaluate:tick preferences:p canPresent:YES] isEqual:@"afterBedtime"],@"fall-back hour keeps distinct elapsed slots");
+        check([tick.clockLabel isEqual:[stamp substringWithRange:NSMakeRange(11,8)]],@"clock uses the schedule time zone");
+        check(tick.persistentClock && ![m evaluate:tick preferences:p canPresent:YES],@"fall-back keeps the clock visible with no extra prompts");
     }
 }
 static void presenceTests(void) {

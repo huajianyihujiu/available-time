@@ -89,11 +89,45 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     checkReminderImage(view,NO,output);
     ATDay *night=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:@"2026-10-25T23:30:02+08:00"] preferences:prefs calendar:cal];
     [reminder showDay:night reason:@"afterBedtime"];
-    check([reminder.firstVisibleView.accessibilityLabel isEqual:@"当前时间，23:30"],@"night reminder announces local time");
-    checkReminderImage(reminder.firstVisibleView,YES,output);
+    check([reminder.firstVisibleView.accessibilityLabel isEqual:@"当前时间，23:30:02"],@"night reminder announces local time");
+    NSView *brief=reminder.firstVisibleView;
+    [reminder updateForDay:[ATDay at:[night.now dateByAddingTimeInterval:1] preferences:prefs calendar:cal] suspended:NO];
+    check(!reminder.persistent && reminder.firstVisibleView==brief && [brief.accessibilityLabel hasSuffix:@"23:30:03"],@"brief clock updates in place");
+    [reminder dismissTransient];
+    check(!reminder.visible,@"half-hour reminder remains dismissible");
+
+    ATDay *(^atTime)(NSString *)=^ATDay *(NSString *time) {
+        NSString *stamp=[NSString stringWithFormat:@"2026-10-26T%@+08:00",time];
+        return [ATDay at:[[NSISO8601DateFormatter new] dateFromString:stamp] preferences:prefs calendar:cal];
+    };
+    [reminder updateForDay:atTime(@"00:00:00") suspended:NO];
+    NSView *clock=reminder.firstVisibleView;
+    check(reminder.persistent && [clock.accessibilityLabel isEqual:@"当前时间，00:00:00"],@"clock starts at one hour");
+    check(![clock.layer animationForKey:@"reminderFade"] && !clock.window.canBecomeKeyWindow && clock.window.ignoresMouseEvents,@"persistent clock has no fade or input capture");
+    [reminder dismissTransient];
+    [reminder showDay:night reason:@"preview"];
+    check(reminder.firstVisibleView==clock && reminder.persistent,@"dismissal and previews cannot replace the clock");
+    for (NSString *time in @[@"00:00:01",@"00:00:59",@"00:01:00",@"00:30:00",@"01:23:45",@"07:59:59"]) {
+        [reminder updateForDay:atTime(time) suspended:NO];
+        check(reminder.firstVisibleView==clock && [clock.accessibilityLabel hasSuffix:time],@"one live view across minute and hour boundaries");
+        check([reminder diagnostics].count==NSScreen.screens.count,@"no stacked clocks");
+        for (NSDictionary *window in [reminder diagnostics])
+            check([window[@"clock"] isEqual:time] && [window[@"persistent"] boolValue],@"all displays show the same second");
+    }
+    checkReminderImage(clock,YES,output);
+    [reminder updateForDay:atTime(@"07:59:59") suspended:YES];
+    check(!reminder.visible && !reminder.persistent,@"suspension hides the live clock");
+    [reminder updateForDay:atTime(@"07:59:59") suspended:NO];
+    check(reminder.persistent && reminder.visible,@"resume restores the live clock");
+    [reminder updateForDay:atTime(@"08:00:00") suspended:NO];
+    check(!reminder.visible && !reminder.persistent,@"wake removes the clock");
+    [reminder updateForDay:atTime(@"01:00:00") suspended:NO];
+    NSMutableDictionary *later=[prefs mutableCopy]; later[@"sleep"]=@45;
+    [reminder updateForDay:[ATDay at:atTime(@"01:00:00").now preferences:later calendar:cal] suspended:NO];
+    check(!reminder.visible,@"moving bedtime later removes the persistent clock");
     for (NSArray *sample in @[@[@"20:00",@"threeHours",@"03:00"],@[@"22:00",@"oneHour",@"01:00"],
-                              @[@"22:30",@"preparation",@"00:30"],@[@"03:30",@"preview",@"03:30"],
-                              @[@"00:00",@"afterBedtime",@"00:00"],@[@"01:30",@"afterBedtime",@"01:30"],
+                              @[@"22:30",@"preparation",@"00:30"],@[@"03:30",@"preview",@"03:30:00"],
+                              @[@"00:00",@"preview",@"00:00:00"],@[@"01:30",@"preview",@"01:30:00"],
                               @[@"22:59",@"preview",@"00:01"],@[@"08:00",@"preview",@"15:00"]]) {
         NSString *stamp=[NSString stringWithFormat:@"2026-10-25T%@:00+08:00",sample[0]];
         ATDay *item=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:stamp] preferences:prefs calendar:cal];

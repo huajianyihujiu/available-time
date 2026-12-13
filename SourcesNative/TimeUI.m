@@ -25,7 +25,7 @@ static const NSTimeInterval ATReminderDuration=8;
 
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect bounds=self.bounds;
-    CGFloat size=MIN(NSWidth(bounds)*0.175,NSHeight(bounds)*0.27);
+    CGFloat size=MIN(NSWidth(bounds)*(self.showsClock ? 0.16 : 0.175),NSHeight(bounds)*0.27);
     NSFont *base=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightLight];
     NSFontDescriptor *rounded=[base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
     NSFont *digits=rounded ? [NSFont fontWithDescriptor:rounded size:size] : base;
@@ -70,7 +70,7 @@ static uint64_t ATReminderInputCount(void) {
 @end
 
 @implementation ATReminderController
-- (void)showDay:(ATDay *)day reason:(NSString *)reason {
+- (void)presentDay:(ATDay *)day reason:(NSString *)reason persistent:(BOOL)persistent {
     [self hide];
     NSString *timeText=day.active ? [NSString stringWithFormat:@"%02ld:%02ld",day.minutes/60,day.minutes%60] : day.clockLabel;
     NSString *caption=@"今日剩余时间";
@@ -106,6 +106,17 @@ static uint64_t ATReminderInputCount(void) {
     }
     self.windows=windows;
     if (!windows.count) return;
+    _persistent=persistent;
+    if (persistent) {
+        for (ATPanel *panel in windows) {
+            [panel orderFrontRegardless];
+            // Redraw once after AppKit has committed the window's first backing surface.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/20),dispatch_get_main_queue(), ^{
+                panel.contentView.needsDisplay=YES;
+            });
+        }
+        return;
+    }
 
     CAKeyframeAnimation *fade=nil;
     if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
@@ -132,7 +143,46 @@ static uint64_t ATReminderInputCount(void) {
     [NSRunLoop.mainRunLoop addTimer:self.dismissTimer forMode:NSRunLoopCommonModes];
 }
 
+- (void)showDay:(ATDay *)day reason:(NSString *)reason {
+    if (!self.persistent) [self presentDay:day reason:reason persistent:NO];
+}
+
+- (void)updateForDay:(ATDay *)day suspended:(BOOL)suspended {
+    if (suspended || (self.persistent && !day.persistentClock)) {
+        [self hide];
+        return;
+    }
+    if (day.persistentClock) {
+        NSArray<NSScreen *> *screens=NSScreen.screens;
+        BOOL reuse=self.persistent && self.windows.count==screens.count;
+        for (NSUInteger i=0;reuse && i<screens.count;i++) {
+            ATPanel *panel=self.windows[i];
+            reuse=panel.visible && NSEqualRects(panel.frame,screens[i].frame);
+        }
+        if (!reuse) {
+            [self presentDay:day reason:@"afterBedtime" persistent:YES];
+            return;
+        }
+    }
+    // Update both the brief bedtime prompt and the live clock in place.
+    ATReminderView *first=(ATReminderView *)self.windows.firstObject.contentView;
+    if (!first.showsClock) return;
+    if (day.active) { [self hide]; return; }
+    NSString *text=day.clockLabel;
+    if ([first.timeText isEqualToString:text]) return;
+    for (ATPanel *panel in self.windows) {
+        ATReminderView *view=(ATReminderView *)panel.contentView;
+        view.timeText=text;
+        view.needsDisplay=YES;
+    }
+}
+
+- (void)dismissTransient {
+    if (!self.persistent) [self hide];
+}
+
 - (void)hide {
+    _persistent=NO;
     [self.dismissTimer invalidate];
     self.dismissTimer=nil;
     for (ATPanel *panel in self.windows) [panel close];
@@ -154,7 +204,8 @@ static uint64_t ATReminderInputCount(void) {
         ATReminderView *view=(ATReminderView *)panel.contentView;
         [result addObject:@{@"display":panel.screen.deviceDescription[@"NSScreenNumber"] ?: @0,
             @"frame":NSStringFromRect(panel.frame),@"visible":@(panel.visible),@"windowNumber":@(panel.windowNumber),
-            @"key":@(panel.keyWindow),@"ignoresMouse":@(panel.ignoresMouseEvents),@"caption":view.caption,(view.showsClock ? @"clock" : @"duration"):view.timeText}];
+            @"key":@(panel.keyWindow),@"ignoresMouse":@(panel.ignoresMouseEvents),@"persistent":@(self.persistent),
+            @"caption":view.caption,(view.showsClock ? @"clock" : @"duration"):view.timeText}];
     }
     return result;
 }

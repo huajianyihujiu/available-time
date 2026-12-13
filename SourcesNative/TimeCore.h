@@ -18,6 +18,7 @@ NSString *ATClock(NSDate *date, NSCalendar *calendar);
 @property(readonly) NSTimeInterval restDuration;
 @property(readonly) NSTimeInterval restRemaining;
 @property(readonly) double restFraction;
+@property(readonly) BOOL persistentClock;
 @property(readonly) NSString *clockLabel;
 @property(readonly) NSString *hourLabel;
 @property(readonly) NSString *statusHourLabel;

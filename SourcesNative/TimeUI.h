@@ -19,6 +19,9 @@ NSImage *ATStatusImage(ATDay *day, NSAppearance *appearance);
 
 @interface ATReminderController : NSObject
 @property(readonly) BOOL visible;
+@property(readonly) BOOL persistent;
+- (void)updateForDay:(ATDay *)day suspended:(BOOL)suspended;
+- (void)dismissTransient;
 - (void)showDay:(ATDay *)day reason:(NSString *)reason;
 - (void)hide;
 - (NSArray<NSDictionary *> *)diagnostics;

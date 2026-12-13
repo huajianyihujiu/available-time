@@ -69,7 +69,11 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
 - (NSTimeInterval)restDuration { return fmax(0,[self.nextStart timeIntervalSinceDate:self.end]); }
 - (NSTimeInterval)restRemaining { return self.active ? 0 : fmax(0,[self.nextStart timeIntervalSinceDate:self.now]); }
 - (double)restFraction { return fmin(1,fmax(0,self.restRemaining/fmax(1,self.restDuration))); }
-- (NSString *)clockLabel { return ATClock(self.now,_calendar); }
+- (BOOL)persistentClock { return self.restRemaining>0 && [self.now timeIntervalSinceDate:self.end]>=3600; }
+- (NSString *)clockLabel {
+    NSDateComponents *time=[_calendar components:NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:self.now];
+    return [NSString stringWithFormat:@"%02ld:%02ld:%02ld",time.hour,time.minute,time.second];
+}
 - (NSString *)hourLabel {
     if (!self.active) return @"休息";
     return self.remaining<360 ? @"<0.1H" : [NSString stringWithFormat:@"%.1fH",self.remaining/3600];
@@ -131,10 +135,10 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
     }
     BOOL wasPrimed=self.primed; self.primed=YES;
     if (!day.active) {
-        // Allow timer jitter within the scheduled minute, without replaying missed slots.
-        NSInteger elapsedMinutes=(NSInteger)floor([day.now timeIntervalSinceDate:day.end]/60);
-        if (elapsedMinutes<30 || elapsedMinutes%30!=0) return nil;
-        NSString *key=[NSString stringWithFormat:@"afterBedtime-%ld",elapsedMinutes];
+        // Only the first half hour is a one-shot reminder. The clock is driven by the current time.
+        NSTimeInterval elapsed=[day.now timeIntervalSinceDate:day.end];
+        if (elapsed<1800 || elapsed>=1860) return nil;
+        NSString *key=@"afterBedtime-30";
         if ([self.consumed containsObject:key]) return nil;
         [self.consumed addObject:key];
         candidate=@"afterBedtime";

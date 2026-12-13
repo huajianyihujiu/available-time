@@ -79,8 +79,10 @@
     }];
     if (local) [self.observers addObject:local];
     [self tick];
-    self.timer=[NSTimer timerWithTimeInterval:2 repeats:YES block:^(NSTimer *t) { [weak tick]; }];
-    self.timer.tolerance=0.3; [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
+    NSDate *nextSecond=[NSDate dateWithTimeIntervalSince1970:floor(NSDate.date.timeIntervalSince1970)+1];
+    self.timer=[[NSTimer alloc] initWithFireDate:nextSecond interval:1 repeats:YES block:^(NSTimer *t) { [weak tick]; }];
+    self.timer.tolerance=0.03;
+    [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
     [self event:@"started" extra:@{@"preview":@(self.previewDate!=nil)}];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/2),dispatch_get_main_queue(),^{
         if (showSettings && weak.previewDate) [weak settings:nil];
@@ -93,7 +95,14 @@
     id token=[center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { block(); }];
     [self.observers addObject:token];
 }
-- (void)depart { self.milestones.primed=NO; [self.presence suspend:self.now]; [self close:nil]; [self.line hide]; [self event:@"presence.suspended" extra:@{}]; }
+- (void)depart {
+    self.milestones.primed=NO;
+    [self.presence suspend:self.now];
+    [self.reminder hide];
+    [self close:nil];
+    [self.line hide];
+    [self event:@"presence.suspended" extra:@{}];
+}
 
 - (void)tick {
     ATDay *current=[ATDay at:self.now preferences:self.preferences calendar:self.calendar];
@@ -120,6 +129,11 @@
         self.lastBattery=key;
     }
     [self.line update:current preferences:self.preferences suspended:self.suspended];
+    if (!self.previewDate) {
+        BOOL wasPersistent=self.reminder.persistent;
+        [self.reminder updateForDay:current suspended:self.suspended];
+        if (!wasPersistent && self.reminder.persistent) [self event:@"reminder.shown" extra:@{@"reason":@"persistentClock"}];
+    }
     if (changed && self.panel.visible && !self.editing) [self buildHome];
     if (eligible && (milestone || returned)) [self prompt:milestone ?: @"returned"];
     [self diagnostic:idle];
@@ -154,18 +168,18 @@
 
 - (void)toggle:(id)sender { if (self.panel.visible) [self close:nil]; else [self showManual:nil]; }
 - (void)showManual:(id)sender {
-    [self.reminder hide];
+    [self.reminder dismissTransient];
     self.editing=NO;
     self.panel.acceptsKeyboard=YES; [self buildHome]; [self.panel makeKeyAndOrderFront:nil];
     [self event:@"panel.manual" extra:@{}];
 }
 - (void)close:(id)sender {
-    [self.reminder hide];
+    [self.reminder dismissTransient];
     if (self.panel.visible) [self event:@"panel.closed" extra:@{}];
     [self.panel orderOut:nil]; self.editing=NO;
 }
 - (void)prompt:(NSString *)reason {
-    if (self.suspended || self.editing || self.panel.visible) return;
+    if (self.suspended || self.editing || self.panel.visible || self.reminder.persistent) return;
     [self.reminder showDay:self.day reason:reason];
     [self event:@"reminder.shown" extra:@{@"reason":reason}];
 }
@@ -268,7 +282,7 @@
     [view addSubview:p]; self.controls[key]=p;
 }
 - (void)settings:(id)sender {
-    [self.reminder hide];
+    [self.reminder dismissTransient];
     self.editing=YES; self.panel.acceptsKeyboard=YES; [self.controls removeAllObjects];
     NSVisualEffectView *material=ATMaterial(NSMakeSize(380,672));
     ATCanvas *v=[[ATCanvas alloc] initWithFrame:material.bounds]; [material addSubview:v];
@@ -295,7 +309,7 @@
     [self check:v key:@"threeHours" title:@"剩余 3 小时" y:472];
     [self check:v key:@"oneHour" title:@"剩余 1 小时" y:499];
     [self check:v key:@"preparationReminder" title:@"进入睡前准备" y:526];
-    ATLabel(v,@"入睡后每 30 分钟用淡红色显示当前时间，直到起床。锁屏或离开时跳过。点击或按键关闭，8 秒后自动消失。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
+    ATLabel(v,@"入睡 30 分钟后短暂报时，1 小时后常驻显示到起床。时钟每秒更新，点击或按键不会关闭常驻时钟。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
     ATButton(v,@"预览全屏提示",NSMakeRect(20,627,120,30),self,@selector(preview:));
     NSButton *save=ATButton(v,@"保存",NSMakeRect(279,627,81,30),self,@selector(saveSettings:)); save.keyEquivalent=@"\r";
     [self placeContent:material size:material.frame.size]; [self.panel makeKeyAndOrderFront:nil];

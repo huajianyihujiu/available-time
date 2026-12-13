@@ -111,6 +111,16 @@ static void resourceTests(void) {
 static void restAndHourTests(void) {
     NSDictionary *p=ATDefaultPreferences();
     check([day(@"08:00",p).hourLabel isEqual:@"15.0H"],@"decimal hours at wake");
+    check([day(@"08:00",p).reminderTime isEqual:@"15.0 小时"],@"whole hours retain the zero");
+    check([day(@"17:20",p).reminderTime isEqual:@"5.7 小时"],@"5 hours 40 minutes rounds to 5.7");
+    check([day(@"22:15",p).reminderTime isEqual:@"0.8 小时"],@"45 minutes rounds up at a half tenth");
+    ATDay *edge=day(@"18:57",p);
+    check([edge.durationLabel isEqual:@"4.1 小时"],@"round exact 4.05 hours up");
+    edge.now=[edge.now dateByAddingTimeInterval:1];
+    check([edge.reminderTime isEqual:@"4.0 小时"] && [edge.hourLabel isEqual:@"4.0H"],@"round the actual seconds without rounding to minutes first");
+    check([day(@"22:29",p).reminderTime isEqual:@"0.5 小时"],@"decimal hours until preparation");
+    check([day(@"22:30",p).reminderTime isEqual:@"00:30:00"],@"preparation retains a live countdown");
+    check([day(@"23:30",p).reminderTime isEqual:@"23:30:00"],@"night reminders still show the clock");
     check([day(@"18:30",p).hourLabel isEqual:@"4.5H"],@"decimal hour status format");
     check([day(@"22:54",p).hourLabel isEqual:@"0.1H"],@"one tenth hour boundary");
     check([day(@"22:55",p).hourLabel isEqual:@"<0.1H"],@"positive final minutes do not round to zero hours");

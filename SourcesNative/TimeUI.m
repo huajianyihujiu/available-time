@@ -29,7 +29,7 @@ static const NSTimeInterval ATReminderDuration=8;
 
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect bounds=self.bounds;
-    BOOL seconds=self.timeText.length==8;
+    BOOL seconds=[self.timeText containsString:@":"];
     CGFloat size=MIN(NSWidth(bounds)*(seconds ? 0.16 : 0.175),NSHeight(bounds)*0.27);
     NSFont *base=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightLight];
     NSFontDescriptor *rounded=[base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
@@ -58,19 +58,26 @@ static const NSTimeInterval ATReminderDuration=8;
         [detail drawAtPoint:NSMakePoint(NSMidX(bounds)-b.width/2,top+a.height+gap) withAttributes:detailStyle];
         return;
     }
-    NSDictionary *numbers=@{NSFontAttributeName:digits, NSForegroundColorAttributeName:timeColor,
-                            NSShadowAttributeName:shadow};
+    NSMutableAttributedString *numbers=[[NSMutableAttributedString alloc] initWithString:self.timeText
+        attributes:@{NSFontAttributeName:digits,NSForegroundColorAttributeName:timeColor,NSShadowAttributeName:shadow}];
+    if (!seconds) {
+        NSRange unit=[self.timeText rangeOfString:@" 小时" options:NSBackwardsSearch];
+        if (unit.location!=NSNotFound) {
+            [numbers addAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size*0.23 weight:NSFontWeightMedium],
+                                     NSBaselineOffsetAttributeName:@(size*0.024)} range:unit];
+        }
+    }
     CGFloat labelSize=MIN(30,size*0.115);
     NSDictionary *label=@{NSFontAttributeName:[NSFont systemFontOfSize:labelSize weight:NSFontWeightMedium],
         NSForegroundColorAttributeName:captionColor,
         NSKernAttributeName:@(labelSize*0.15), NSShadowAttributeName:shadow};
     NSSize captionSize=[self.caption sizeWithAttributes:label];
-    CGFloat width=[self.timeText sizeWithAttributes:numbers].width;
+    CGFloat width=numbers.size.width;
     CGFloat gap=size*0.14;
     CGFloat top=NSMidY(bounds)-(captionSize.height+gap+digits.capHeight)/2;
     CGFloat numberTop=top+captionSize.height+gap-(digits.ascender-digits.capHeight);
     [self.caption drawAtPoint:NSMakePoint(NSMidX(bounds)-captionSize.width/2,top) withAttributes:label];
-    [self.timeText drawAtPoint:NSMakePoint(NSMidX(bounds)-width/2,numberTop) withAttributes:numbers];
+    [numbers drawAtPoint:NSMakePoint(NSMidX(bounds)-width/2,numberTop)];
 }
 @end
 

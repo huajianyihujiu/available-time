@@ -74,7 +74,8 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     [reminder showDay:day reason:@"returned" eyeBreak:NO];
     NSView *view=reminder.firstVisibleView;
     check(reminder.visible && view.window.visible,@"return reminder appears");
-    check([view.accessibilityLabel hasSuffix:@"，05:40"],@"remaining hours and minutes are zero-padded");
+    check([view.accessibilityLabel hasSuffix:@"，5.7 小时"],
+          [NSString stringWithFormat:@"expected 5.7 小时, got %@",view.accessibilityLabel]);
     for (NSScreen *screen in NSScreen.screens) {
         NSInteger matches=0;
         for (NSWindow *window in NSApp.windows) {
@@ -156,7 +157,7 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     [reminder updateForDay:atTime(@"23:00:00") suspended:NO];
     check(!reminder.visible,@"countdown stops at bedtime without changing into a clock");
     [reminder showDay:atTime(@"09:00:00") reason:@"eyeBreak" eyeBreak:YES];
-    check([reminder.firstVisibleView.accessibilityLabel isEqual:@"让眼睛休息一下，今日剩余时间，14:00"],@"eye break has a clear instruction and time");
+    check([reminder.firstVisibleView.accessibilityLabel isEqual:@"让眼睛休息一下，今日剩余时间，14.0 小时"],@"eye break has a clear instruction and time");
     checkReminderImage(reminder.firstVisibleView,NO,[output stringByAppendingString:@".eyes"]);
     click(NSEventTypeLeftMouseDown,t);
     click(NSEventTypeLeftMouseDown,t+step);
@@ -165,10 +166,10 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     [reminder updateForDay:atTime(@"22:30:02") suspended:NO];
     check([reminder.firstVisibleView.accessibilityLabel isEqual:@"让眼睛休息一下，睡前准备，00:29:58"],@"new prompt resets clicks and combined reminders keep live seconds");
     check(reminder.diagnostics.count==NSScreen.screens.count,@"one combined panel per screen");
-    for (NSArray *sample in @[@[@"20:00",@"threeHours",@"03:00"],@[@"22:00",@"oneHour",@"01:00"],
+    for (NSArray *sample in @[@[@"20:00",@"threeHours",@"3.0 小时"],@[@"22:00",@"oneHour",@"1.0 小时"],
                               @[@"22:30",@"preparation",@"00:30:00"],@[@"03:30",@"preview",@"03:30:00"],
                               @[@"00:00",@"preview",@"00:00:00"],@[@"01:30",@"preview",@"01:30:00"],
-                              @[@"22:59",@"preview",@"00:01:00"],@[@"08:00",@"preview",@"15:00"]]) {
+                              @[@"22:59",@"preview",@"00:01:00"],@[@"08:00",@"preview",@"15.0 小时"]]) {
         NSString *stamp=[NSString stringWithFormat:@"2026-10-25T%@:00+08:00",sample[0]];
         ATDay *item=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:stamp] preferences:prefs calendar:cal];
         [reminder showDay:item reason:sample[1] eyeBreak:NO];

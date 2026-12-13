@@ -48,6 +48,10 @@ NSString *ATClock(NSDate *date, NSCalendar *calendar) {
 static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
     return [c dateBySettingHour:minutes/60 minute:minutes%60 second:0 ofDate:day options:0] ?: day;
 }
+static NSString *ATDecimalHours(NSTimeInterval seconds) {
+    NSInteger tenths=(NSInteger)round(seconds/360.0);
+    return [NSString stringWithFormat:@"%ld.%ld",tenths/10,tenths%10];
+}
 @implementation ATDay {
     NSCalendar *_calendar;
 }
@@ -76,13 +80,13 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
 }
 - (NSString *)reminderTime {
     if (!self.active) return self.clockLabel;
-    if (!self.preparing) return [NSString stringWithFormat:@"%02ld:%02ld",self.minutes/60,self.minutes%60];
+    if (!self.preparing) return self.durationLabel;
     NSInteger seconds=(NSInteger)ceil(self.remaining);
     return [NSString stringWithFormat:@"%02ld:%02ld:%02ld",seconds/3600,seconds/60%60,seconds%60];
 }
 - (NSString *)hourLabel {
     if (!self.active) return @"休息";
-    return self.remaining<360 ? @"<0.1H" : [NSString stringWithFormat:@"%.1fH",self.remaining/3600];
+    return self.remaining<360 ? @"<0.1H" : [ATDecimalHours(self.remaining) stringByAppendingString:@"H"];
 }
 - (NSString *)percentageLabel {
     if (!self.active) return @"休息";
@@ -106,6 +110,7 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
 }
 - (NSString *)durationLabel {
     if (!self.active) return @"休息时段";
+    if (!self.preparing) return [ATDecimalHours(self.remaining) stringByAppendingString:@" 小时"];
     if (self.minutes<60) return [NSString stringWithFormat:@"%ld 分钟",self.minutes];
     return [NSString stringWithFormat:@"%ld 小时 %ld 分钟",self.minutes/60,self.minutes%60];
 }

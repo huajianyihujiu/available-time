@@ -123,6 +123,7 @@
     if (![oldLedger isEqual:self.milestones.saved]) [self.defaults setObject:self.milestones.saved forKey:@"milestones.v1"];
     if (returned) [self.defaults setObject:self.presence.lastNotice forKey:@"lastReturnNotice"];
     BOOL changed=!self.day || current.minutes!=self.day.minutes || ![current.windowID isEqual:self.day.windowID] || current.preparing!=self.day.preparing;
+    if (self.panel.visible && !self.editing && ![current.durationLabel isEqual:self.day.durationLabel]) changed=YES;
     self.day=current;
     NSTimeInterval statusRemaining=current.active ? current.remaining : current.restRemaining;
     double statusFraction=current.active ? current.fraction : current.restFraction;
@@ -233,7 +234,7 @@
     }
     NSTextField *hero=ATLabel(v,@"",NSMakeRect(18,72,312,50),40,NSColor.labelColor,NSFontWeightMedium);
     if (self.day.active) {
-        NSString *text=self.day.minutes>=60 ? [NSString stringWithFormat:@"%ld 小时 %02ld 分",self.day.minutes/60,self.day.minutes%60] : [NSString stringWithFormat:@"%ld 分钟",self.day.minutes];
+        NSString *text=self.day.durationLabel;
         NSMutableAttributedString *at=[[NSMutableAttributedString alloc] initWithString:text attributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:40 weight:NSFontWeightMedium],NSForegroundColorAttributeName:NSColor.labelColor}];
         NSRegularExpression *regex=[NSRegularExpression regularExpressionWithPattern:@"[小时分钟]+" options:0 error:nil];
         for (NSTextCheckingResult *match in [regex matchesInString:text options:0 range:NSMakeRange(0,text.length)]) {

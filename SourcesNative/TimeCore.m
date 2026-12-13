@@ -139,7 +139,8 @@ static NSString *ATMinutesLabel(NSTimeInterval seconds) {
     } return self;
 }
 - (NSDictionary *)saved { return @{@"windowID":self.windowID,@"consumed":self.consumed.allObjects}; }
-- (NSString *)evaluate:(ATDay *)day preferences:(NSDictionary *)p canPresent:(BOOL)eligible {
+- (NSString *)evaluate:(ATDay *)day preferences:(NSDictionary *)p canPresent:(BOOL)eligible
+      lastReturnNotice:(NSDate *)notice {
     if (![self.windowID isEqual:day.windowID]) { self.windowID=day.windowID; [self.consumed removeAllObjects]; self.primed=NO; }
     NSArray *thresholds=@[@[@"threeHours",@180,p[@"threeHours"]],@[@"oneHour",@60,p[@"oneHour"]],@[@"preparation",p[@"preparation"],p[@"preparationReminder"]]];
     NSString *candidate=nil; NSInteger nearest=NSIntegerMax;
@@ -159,8 +160,10 @@ static NSString *ATMinutesLabel(NSTimeInterval seconds) {
             NSString *key=[NSString stringWithFormat:@"eyeBreak-%ld",minutes/60];
             if (![self.consumed containsObject:key]) {
                 [self.consumed addObject:key];
-                _eyeBreakDue=canNotify;
-                if (!candidate) candidate=@"eyeBreak";
+                // Consume the hour even when a recent return replaces the eye break.
+                NSTimeInterval age=notice ? [day.now timeIntervalSinceDate:notice] : INFINITY;
+                _eyeBreakDue=canNotify && (age<0 || age>30*60);
+                if (_eyeBreakDue && !candidate) candidate=@"eyeBreak";
             }
         }
     } else {
@@ -185,6 +188,6 @@ static NSString *ATMinutesLabel(NSTimeInterval seconds) {
     if (idle>=3 || !self.awaySince) return NO;
     double elapsed=[now timeIntervalSinceDate:self.awaySince]; self.awaySince=nil;
     if (![p[@"returnReminder"] boolValue] || elapsed<[p[@"away"] integerValue]*60 || (self.lastNotice && [now timeIntervalSinceDate:self.lastNotice]<[p[@"cooldown"] integerValue]*60)) return NO;
-    self.lastNotice=now; return YES;
+    return YES;
 }
 @end

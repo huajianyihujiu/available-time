@@ -10,7 +10,7 @@ static NSCalendar *calendar(NSString *zone) {
     NSCalendar *c=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian]; c.timeZone=[NSTimeZone timeZoneWithName:zone]; return c;
 }
 static ATDay *day(NSString *clock, NSDictionary *p) { return [ATDay at:at(clock) preferences:p calendar:calendar(@"Asia/Shanghai")]; }
-static NSString *evaluate(ATMilestones *m, NSString *clock, NSDictionary *p, BOOL present) { return [m evaluate:day(clock,p) preferences:p canPresent:present]; }
+static NSString *evaluate(ATMilestones *m, NSString *clock, NSDictionary *p, BOOL present) { return [m evaluate:day(clock,p) preferences:p canPresent:present lastReturnNotice:nil]; }
 static void preferenceTests(void) {
     check(ATPreferencesStore(NO)==NSUserDefaults.standardUserDefaults,@"production uses standard preferences");
     NSUserDefaults *preview=ATPreferencesStore(YES);
@@ -191,6 +191,37 @@ static void eyeBreakTests(void) {
     shift[@"preparation"]=@120;
     check([day(@"06:17",shift).reminderTime isEqual:@"02:00:00"],@"long preparation keeps the hours");
 }
+static void eyeBreakAfterReturnTests(void) {
+    NSMutableDictionary *p=[ATDefaultPreferences() mutableCopy];
+    p[@"cooldown"]=@10;
+    ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"08:59",p,YES);
+    NSDate *notice=at(@"08:35");
+    NSString *reason=[m evaluate:day(@"09:00",p) preferences:p canPresent:YES lastReturnNotice:notice];
+    check(!reason && !m.eyeBreakDue,[NSString stringWithFormat:@"09:00 expected no reminder after 08:35 return, got %@",reason]);
+    check(!evaluate(m,@"09:00",p,YES),@"skipped hour stays consumed even if the return record changes");
+    m=[[ATMilestones alloc] initWithSaved:m.saved];
+    evaluate(m,@"08:59",p,YES);
+    check(!evaluate(m,@"09:00",p,YES),@"skipped hour stays consumed after restart");
+    check([[m evaluate:day(@"10:00",p) preferences:p canPresent:YES lastReturnNotice:notice] isEqual:@"eyeBreak"],@"next hour still fires");
+    p[@"cooldown"]=@120;
+    for (NSNumber *age in @[@0,@1799,@1800,@1801,@(-1)]) {
+        m=[[ATMilestones alloc] initWithSaved:nil];
+        evaluate(m,@"08:59",p,YES);
+        notice=[at(@"09:00") dateByAddingTimeInterval:-age.doubleValue];
+        reason=[m evaluate:day(@"09:00",p) preferences:p canPresent:YES lastReturnNotice:notice];
+        BOOL expected=age.integerValue==1801 || age.integerValue<0;
+        check(m.eyeBreakDue==expected && (expected ? [reason isEqual:@"eyeBreak"] : !reason),
+              [NSString stringWithFormat:@"eye break at return age %@ seconds, got %@",age,reason]);
+    }
+    p[@"preparation"]=@60;
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"19:59",p,YES);
+    check([[m evaluate:day(@"20:00",p) preferences:p canPresent:YES lastReturnNotice:at(@"19:40")] isEqual:@"threeHours"] && !m.eyeBreakDue,
+          @"a recent return removes only the eye break from a time reminder");
+    check([[m evaluate:day(@"22:00",p) preferences:p canPresent:YES lastReturnNotice:at(@"21:59")] isEqual:@"preparation"] && !m.eyeBreakDue,
+          @"a recent return preserves preparation without the eye break");
+}
 static void milestoneTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];
     check(!evaluate(m,@"19:59",p,YES),@"first sample only establishes baseline");
@@ -226,13 +257,13 @@ static void bedtimeTests(void) {
     for (NSInteger i=0;i<=18;i++) {
         NSDate *boundary=[bed dateByAddingTimeInterval:i*1800];
         ATDay *before=[ATDay at:[boundary dateByAddingTimeInterval:-1] preferences:p calendar:local];
-        check(![m evaluate:before preferences:p canPresent:YES],@"never fire before a half-hour boundary");
+        check(![m evaluate:before preferences:p canPresent:YES lastReturnNotice:nil],@"never fire before a half-hour boundary");
         check(before.persistentClock==(i>2),@"clock remains from one hour after bedtime right up to wake");
         ATDay *tick=[ATDay at:[boundary dateByAddingTimeInterval:1.8] preferences:p calendar:local];
-        NSString *reason=[m evaluate:tick preferences:p canPresent:YES];
+        NSString *reason=[m evaluate:tick preferences:p canPresent:YES lastReturnNotice:nil];
         check(i==1 ? [reason isEqual:@"afterBedtime"] : !reason,@"only the first half hour emits a transient prompt");
         check(tick.persistentClock==(i>=2 && i<18),@"clock follows the entire interval across midnight");
-        check(![m evaluate:tick preferences:p canPresent:YES],@"no duplicate transient prompts");
+        check(![m evaluate:tick preferences:p canPresent:YES lastReturnNotice:nil],@"no duplicate transient prompts");
     }
     m=[[ATMilestones alloc] initWithSaved:nil];
     check(!evaluate(m,@"23:30",p,YES) && !evaluate(m,@"23:30",p,YES),@"no replay on late start");
@@ -263,17 +294,19 @@ static void bedtimeTests(void) {
     check(!evaluate(m,@"01:47",custom,YES),@"wake wins when rest lasts exactly thirty minutes");
     NSCalendar *ny=calendar(@"America/New_York");
     m=[[ATMilestones alloc] initWithSaved:nil];
-    [m evaluate:[ATDay at:date(@"2026-11-01T01:29:59-04:00") preferences:p calendar:ny] preferences:p canPresent:YES];
+    [m evaluate:[ATDay at:date(@"2026-11-01T01:29:59-04:00") preferences:p calendar:ny] preferences:p canPresent:YES lastReturnNotice:nil];
     for (NSString *stamp in @[@"2026-11-01T01:30:01-04:00",@"2026-11-01T01:00:01-05:00",@"2026-11-01T01:30:01-05:00"]) {
         ATDay *tick=[ATDay at:date(stamp) preferences:p calendar:ny];
         check([tick.clockLabel isEqual:[stamp substringWithRange:NSMakeRange(11,8)]],@"clock uses the schedule time zone");
-        check(tick.persistentClock && ![m evaluate:tick preferences:p canPresent:YES],@"fall-back keeps the clock visible with no extra prompts");
+        check(tick.persistentClock && ![m evaluate:tick preferences:p canPresent:YES lastReturnNotice:nil],@"fall-back keeps the clock visible with no extra prompts");
     }
 }
 static void presenceTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATPresence *r=[ATPresence new];
     check(![r update:at(@"17:00") idle:700 suspended:NO preferences:p],@"idle marks absence");
     check([r update:[at(@"17:00") dateByAddingTimeInterval:2] idle:0 suspended:NO preferences:p],@"return after long idle");
+    check(!r.lastNotice,@"detecting a return alone does not record a visible reminder");
+    r.lastNotice=[at(@"17:00") dateByAddingTimeInterval:2];
     check(![r update:[at(@"17:00") dateByAddingTimeInterval:4] idle:0 suspended:NO preferences:p],@"one return notification");
     [r suspend:at(@"17:01")]; check(![r update:at(@"17:20") idle:0 suspended:NO preferences:p],@"cooldown suppresses repeat");
     [r suspend:at(@"17:21")]; check([r update:at(@"17:35") idle:0 suspended:NO preferences:p],@"later return allowed");
@@ -284,7 +317,8 @@ static void presenceTests(void) {
     check(![r update:at(@"17:32") idle:0 suspended:NO preferences:p],@"no delayed return after suppression");
     [r suspend:at(@"18:00")]; check(![r update:at(@"18:12") idle:4 suspended:NO preferences:p],@"wait until actual activity");
     check([r update:at(@"18:13") idle:1 suspended:NO preferences:p],@"resume activity then remind");
+    r.lastNotice=at(@"18:13");
     ATPresence *restarted=[ATPresence new]; restarted.lastNotice=r.lastNotice; [restarted suspend:at(@"18:14")];
     check(![restarted update:at(@"18:26") idle:0 suspended:NO preferences:p],@"persisted cooldown after restart");
 }
-int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); eyeBreakTests(); milestoneTests(); bedtimeTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }
+int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); eyeBreakTests(); eyeBreakAfterReturnTests(); milestoneTests(); bedtimeTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }

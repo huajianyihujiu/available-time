@@ -43,11 +43,13 @@ NSString *ATClock(NSDate *date, NSCalendar *calendar);
 @property(readonly) BOOL eyeBreakDue;
 - (instancetype)initWithSaved:(nullable NSDictionary *)saved;
 - (NSDictionary *)saved;
-- (nullable NSString *)evaluate:(ATDay *)day preferences:(NSDictionary *)p canPresent:(BOOL)eligible;
+- (nullable NSString *)evaluate:(ATDay *)day preferences:(NSDictionary *)p canPresent:(BOOL)eligible
+              lastReturnNotice:(nullable NSDate *)notice;
 @end
 
 @interface ATPresence : NSObject
 @property(nullable) NSDate *awaySince;
+// Set by the presenter only after the return reminder becomes visible.
 @property(nullable) NSDate *lastNotice;
 - (void)suspend:(NSDate *)now;
 - (BOOL)update:(NSDate *)now idle:(double)idle suspended:(BOOL)suspended preferences:(NSDictionary *)p;

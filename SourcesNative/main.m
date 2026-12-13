@@ -47,7 +47,9 @@
     NSDictionary *saved=[self.defaults dictionaryForKey:@"preferences.v1"];
     self.preferences=ATPreferencesValid(saved) ? saved : ATDefaultPreferences();
     self.milestones=[[ATMilestones alloc] initWithSaved:[self.defaults dictionaryForKey:@"milestones.v1"]];
-    self.presence=[ATPresence new]; self.presence.lastNotice=[self.defaults objectForKey:@"lastReturnNotice"];
+    self.presence=[ATPresence new];
+    id lastReturn=[self.defaults objectForKey:@"lastReturnNotice"];
+    if ([lastReturn isKindOfClass:NSDate.class]) self.presence.lastNotice=lastReturn;
     self.observers=[NSMutableArray new]; self.controls=[NSMutableDictionary new]; self.lastBattery=@"";
     NSDictionary *session=CFBridgingRelease(CGSessionCopyCurrentDictionary());
     // Notifications cover subsequent transitions; the session snapshot seeds a launch while locked.
@@ -115,13 +117,14 @@
     double idle=CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState,kCGAnyInputEventType);
     NSMutableDictionary *presenceSettings=[self.preferences mutableCopy];
     presenceSettings[@"returnReminder"]=@([self.preferences[@"returnReminder"] boolValue] && current.active && !self.previewDate);
-    BOOL returned=[self.presence update:self.now idle:idle suspended:self.suspended preferences:presenceSettings];
+    BOOL returned=[self.presence update:current.now idle:idle suspended:self.suspended preferences:presenceSettings];
     BOOL eligible=!self.suspended && idle<[self.preferences[@"away"] integerValue]*60 && !self.editing && !self.previewDate;
     NSDictionary *oldLedger=self.milestones.saved;
-    NSString *milestone=[self.milestones evaluate:current preferences:self.preferences canPresent:eligible];
+    // A return on the hourly tick takes precedence over the eye break itself.
+    NSString *milestone=[self.milestones evaluate:current preferences:self.preferences canPresent:eligible
+                                lastReturnNotice:returned ? current.now : self.presence.lastNotice];
     if (self.suspended) self.milestones.primed=NO;
     if (![oldLedger isEqual:self.milestones.saved]) [self.defaults setObject:self.milestones.saved forKey:@"milestones.v1"];
-    if (returned) [self.defaults setObject:self.presence.lastNotice forKey:@"lastReturnNotice"];
     BOOL changed=!self.day || current.minutes!=self.day.minutes || ![current.windowID isEqual:self.day.windowID] || current.preparing!=self.day.preparing;
     if (self.panel.visible && !self.editing && ![current.durationLabel isEqual:self.day.durationLabel]) changed=YES;
     self.day=current;
@@ -186,6 +189,11 @@
 - (void)prompt:(NSString *)reason eyeBreak:(BOOL)eyeBreak {
     if (self.suspended || self.editing || self.panel.visible || self.reminder.persistent) return;
     [self.reminder showDay:self.day reason:reason eyeBreak:eyeBreak];
+    if (!self.reminder.visible) return;
+    if ([reason isEqual:@"returned"] && !self.previewDate) {
+        self.presence.lastNotice=self.day.now;
+        [self.defaults setObject:self.presence.lastNotice forKey:@"lastReturnNotice"];
+    }
     [self event:@"reminder.shown" extra:@{@"reason":reason,@"eyeBreak":@(eyeBreak)}];
 }
 - (void)dismissIfOutside {

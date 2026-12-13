@@ -16,16 +16,21 @@ static const NSTimeInterval ATReminderDuration=8;
 @property(copy) NSString *caption;
 @property(copy) NSString *timeText;
 @property BOOL showsClock;
+@property BOOL eyeBreak;
 @end
 
 @implementation ATReminderView
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityRole { return NSAccessibilityStaticTextRole; }
-- (NSString *)accessibilityLabel { return [NSString stringWithFormat:@"%@，%@",self.caption,self.timeText]; }
+- (NSString *)accessibilityLabel {
+    NSString *time=[NSString stringWithFormat:@"%@，%@",self.caption,self.timeText];
+    return self.eyeBreak ? [@"让眼睛休息一下，" stringByAppendingString:time] : time;
+}
 
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect bounds=self.bounds;
-    CGFloat size=MIN(NSWidth(bounds)*(self.showsClock ? 0.16 : 0.175),NSHeight(bounds)*0.27);
+    BOOL seconds=self.timeText.length==8;
+    CGFloat size=MIN(NSWidth(bounds)*(seconds ? 0.16 : 0.175),NSHeight(bounds)*0.27);
     NSFont *base=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightLight];
     NSFontDescriptor *rounded=[base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
     NSFont *digits=rounded ? [NSFont fontWithDescriptor:rounded size:size] : base;
@@ -38,6 +43,21 @@ static const NSTimeInterval ATReminderDuration=8;
                                        : [NSColor colorWithSRGBRed:0.36 green:0.15 blue:0.03 alpha:0.30];
     shadow.shadowBlurRadius=MAX(2,size*0.021);
     shadow.shadowOffset=NSMakeSize(0,-size*0.006);
+    if (self.eyeBreak) {
+        CGFloat titleSize=MIN(NSWidth(bounds)*0.078,NSHeight(bounds)*0.13);
+        CGFloat detailSize=titleSize*0.37;
+        NSDictionary *titleStyle=@{NSFontAttributeName:[NSFont systemFontOfSize:titleSize weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:captionColor,NSKernAttributeName:@(titleSize*0.045),NSShadowAttributeName:shadow};
+        NSDictionary *detailStyle=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:detailSize weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:timeColor,NSShadowAttributeName:shadow};
+        NSString *title=@"让眼睛休息一下";
+        NSString *detail=[NSString stringWithFormat:@"%@  %@",self.caption,self.timeText];
+        NSSize a=[title sizeWithAttributes:titleStyle],b=[detail sizeWithAttributes:detailStyle];
+        CGFloat gap=titleSize*0.24,top=NSMidY(bounds)-(a.height+gap+b.height)/2;
+        [title drawAtPoint:NSMakePoint(NSMidX(bounds)-a.width/2,top) withAttributes:titleStyle];
+        [detail drawAtPoint:NSMakePoint(NSMidX(bounds)-b.width/2,top+a.height+gap) withAttributes:detailStyle];
+        return;
+    }
     NSDictionary *numbers=@{NSFontAttributeName:digits, NSForegroundColorAttributeName:timeColor,
                             NSShadowAttributeName:shadow};
     CGFloat labelSize=MIN(30,size*0.115);
@@ -54,25 +74,18 @@ static const NSTimeInterval ATReminderDuration=8;
 }
 @end
 
-// Only compare aggregate press counts. Pointer movement and scrolling leave the reminder alone.
-static uint64_t ATReminderInputCount(void) {
-    CGEventSourceStateID session=kCGEventSourceStateCombinedSessionState;
-    return (uint64_t)CGEventSourceCounterForEventType(session,kCGEventKeyDown)
-        + CGEventSourceCounterForEventType(session,kCGEventFlagsChanged)
-        + CGEventSourceCounterForEventType(session,kCGEventLeftMouseDown)
-        + CGEventSourceCounterForEventType(session,kCGEventRightMouseDown)
-        + CGEventSourceCounterForEventType(session,kCGEventOtherMouseDown);
-}
-
 @interface ATReminderController ()
 @property NSArray<ATPanel *> *windows;
 @property NSTimer *dismissTimer;
+@property NSInteger clickButton;
+@property NSInteger clicks;
+@property NSTimeInterval lastClick;
 @end
 
 @implementation ATReminderController
-- (void)presentDay:(ATDay *)day reason:(NSString *)reason persistent:(BOOL)persistent {
+- (void)presentDay:(ATDay *)day reason:(NSString *)reason eyeBreak:(BOOL)eyeBreak persistent:(BOOL)persistent {
     [self hide];
-    NSString *timeText=day.active ? [NSString stringWithFormat:@"%02ld:%02ld",day.minutes/60,day.minutes%60] : day.clockLabel;
+    NSString *timeText=day.reminderTime;
     NSString *caption=@"今日剩余时间";
     if (!day.active) caption=@"当前时间";
     else if ([reason isEqualToString:@"returned"]) caption=@"欢迎回来 · 今日剩余";
@@ -99,6 +112,7 @@ static uint64_t ATReminderInputCount(void) {
         view.caption=caption;
         view.timeText=timeText;
         view.showsClock=!day.active;
+        view.eyeBreak=eyeBreak;
         view.wantsLayer=YES;
         panel.contentView=view;
         [panel setFrame:frame display:NO];
@@ -130,21 +144,19 @@ static uint64_t ATReminderInputCount(void) {
         fade.fillMode=kCAFillModeBoth;
         fade.removedOnCompletion=NO;
     }
-    uint64_t initialInput=ATReminderInputCount();
-    CFTimeInterval deadline=CACurrentMediaTime()+ATReminderDuration;
     for (ATPanel *panel in windows) {
         if (fade) [panel.contentView.layer addAnimation:fade forKey:@"reminderFade"];
         [panel orderFrontRegardless];
     }
     __weak ATReminderController *weakSelf=self;
-    self.dismissTimer=[NSTimer timerWithTimeInterval:1.0/30 repeats:YES block:^(NSTimer *timer) {
-        if (CACurrentMediaTime()>=deadline || ATReminderInputCount()!=initialInput) [weakSelf hide];
+    self.dismissTimer=[NSTimer timerWithTimeInterval:ATReminderDuration repeats:NO block:^(NSTimer *timer) {
+        [weakSelf hide];
     }];
     [NSRunLoop.mainRunLoop addTimer:self.dismissTimer forMode:NSRunLoopCommonModes];
 }
 
-- (void)showDay:(ATDay *)day reason:(NSString *)reason {
-    if (!self.persistent) [self presentDay:day reason:reason persistent:NO];
+- (void)showDay:(ATDay *)day reason:(NSString *)reason eyeBreak:(BOOL)eyeBreak {
+    if (!self.persistent) [self presentDay:day reason:reason eyeBreak:eyeBreak persistent:NO];
 }
 
 - (void)updateForDay:(ATDay *)day suspended:(BOOL)suspended {
@@ -160,15 +172,14 @@ static uint64_t ATReminderInputCount(void) {
             reuse=panel.visible && NSEqualRects(panel.frame,screens[i].frame);
         }
         if (!reuse) {
-            [self presentDay:day reason:@"afterBedtime" persistent:YES];
+            [self presentDay:day reason:@"afterBedtime" eyeBreak:NO persistent:YES];
             return;
         }
     }
-    // Update both the brief bedtime prompt and the live clock in place.
     ATReminderView *first=(ATReminderView *)self.windows.firstObject.contentView;
-    if (!first.showsClock) return;
-    if (day.active) { [self hide]; return; }
-    NSString *text=day.clockLabel;
+    if (!first) return;
+    if (first.showsClock==day.active) { [self hide]; return; }
+    NSString *text=day.reminderTime;
     if ([first.timeText isEqualToString:text]) return;
     for (ATPanel *panel in self.windows) {
         ATReminderView *view=(ATReminderView *)panel.contentView;
@@ -177,12 +188,19 @@ static uint64_t ATReminderInputCount(void) {
     }
 }
 
-- (void)dismissTransient {
-    if (!self.persistent) [self hide];
+- (void)handleMouseDown:(NSEvent *)event {
+    if (self.persistent || !self.windows.count) return;
+    NSTimeInterval gap=event.timestamp-self.lastClick;
+    BOOL consecutive=self.clickButton==event.buttonNumber && gap>=0 && gap<=NSEvent.doubleClickInterval;
+    self.clicks=consecutive ? self.clicks+1 : 1;
+    self.lastClick=event.timestamp;
+    self.clickButton=event.buttonNumber;
+    if (self.clicks==3) [self hide];
 }
 
 - (void)hide {
     _persistent=NO;
+    self.clicks=0;
     [self.dismissTimer invalidate];
     self.dismissTimer=nil;
     for (ATPanel *panel in self.windows) [panel close];
@@ -205,7 +223,7 @@ static uint64_t ATReminderInputCount(void) {
         [result addObject:@{@"display":panel.screen.deviceDescription[@"NSScreenNumber"] ?: @0,
             @"frame":NSStringFromRect(panel.frame),@"visible":@(panel.visible),@"windowNumber":@(panel.windowNumber),
             @"key":@(panel.keyWindow),@"ignoresMouse":@(panel.ignoresMouseEvents),@"persistent":@(self.persistent),
-            @"caption":view.caption,(view.showsClock ? @"clock" : @"duration"):view.timeText}];
+            @"caption":view.caption,@"eyeBreak":@(view.eyeBreak),(view.showsClock ? @"clock" : @"duration"):view.timeText}];
     }
     return result;
 }

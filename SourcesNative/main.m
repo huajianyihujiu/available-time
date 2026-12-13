@@ -71,11 +71,17 @@
     [self observe:NSWorkspaceSessionDidBecomeActiveNotification center:NSWorkspace.sharedWorkspace.notificationCenter block:^{ weak.inactive=NO; [weak tick]; }];
     [self observe:@"com.apple.screenIsLocked" center:NSDistributedNotificationCenter.defaultCenter block:^{ weak.locked=YES; [weak depart]; }];
     [self observe:@"com.apple.screenIsUnlocked" center:NSDistributedNotificationCenter.defaultCenter block:^{ weak.locked=NO; [weak tick]; }];
-    id global=[NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown handler:^(NSEvent *e) { [weak dismissIfOutside]; }];
+    NSEventMask buttons=NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown|NSEventMaskOtherMouseDown;
+    void (^mouseDown)(NSEvent *)=^(NSEvent *event) {
+        [weak.reminder handleMouseDown:event];
+        [weak dismissIfOutside];
+    };
+    id global=[NSEvent addGlobalMonitorForEventsMatchingMask:buttons handler:mouseDown];
     if (global) [self.observers addObject:global];
-    id local=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown|NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
+    id local=[NSEvent addLocalMonitorForEventsMatchingMask:buttons|NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
         if (e.type==NSEventTypeKeyDown && e.keyCode==53 && weak.panel.visible) { [weak close:nil]; return nil; }
-        if (e.type!=NSEventTypeKeyDown) [weak dismissIfOutside]; return e;
+        if (e.type!=NSEventTypeKeyDown) mouseDown(e);
+        return e;
     }];
     if (local) [self.observers addObject:local];
     [self tick];
@@ -86,7 +92,7 @@
     [self event:@"started" extra:@{@"preview":@(self.previewDate!=nil)}];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/2),dispatch_get_main_queue(),^{
         if (showSettings && weak.previewDate) [weak settings:nil];
-        else if (initialPrompt && weak.previewDate) [weak prompt:initialPrompt]; else if (show) [weak showManual:nil];
+        else if (initialPrompt && weak.previewDate) [weak prompt:initialPrompt eyeBreak:[initialPrompt isEqual:@"eyeBreak"]]; else if (show) [weak showManual:nil];
         if (weak.renderPath) dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/2),dispatch_get_main_queue(),^{ [weak renderPanel]; });
     });
 }
@@ -135,7 +141,7 @@
         if (!wasPersistent && self.reminder.persistent) [self event:@"reminder.shown" extra:@{@"reason":@"persistentClock"}];
     }
     if (changed && self.panel.visible && !self.editing) [self buildHome];
-    if (eligible && (milestone || returned)) [self prompt:milestone ?: @"returned"];
+    if (eligible && (milestone || returned)) [self prompt:milestone ?: @"returned" eyeBreak:self.milestones.eyeBreakDue];
     [self diagnostic:idle];
 }
 
@@ -168,20 +174,18 @@
 
 - (void)toggle:(id)sender { if (self.panel.visible) [self close:nil]; else [self showManual:nil]; }
 - (void)showManual:(id)sender {
-    [self.reminder dismissTransient];
     self.editing=NO;
     self.panel.acceptsKeyboard=YES; [self buildHome]; [self.panel makeKeyAndOrderFront:nil];
     [self event:@"panel.manual" extra:@{}];
 }
 - (void)close:(id)sender {
-    [self.reminder dismissTransient];
     if (self.panel.visible) [self event:@"panel.closed" extra:@{}];
     [self.panel orderOut:nil]; self.editing=NO;
 }
-- (void)prompt:(NSString *)reason {
+- (void)prompt:(NSString *)reason eyeBreak:(BOOL)eyeBreak {
     if (self.suspended || self.editing || self.panel.visible || self.reminder.persistent) return;
-    [self.reminder showDay:self.day reason:reason];
-    [self event:@"reminder.shown" extra:@{@"reason":reason}];
+    [self.reminder showDay:self.day reason:reason eyeBreak:eyeBreak];
+    [self event:@"reminder.shown" extra:@{@"reason":reason,@"eyeBreak":@(eyeBreak)}];
 }
 - (void)dismissIfOutside {
     if (!self.panel.visible || NSPointInRect(NSEvent.mouseLocation,self.panel.frame)) return;
@@ -261,7 +265,7 @@
     NSMutableDictionary *p=[self.preferences mutableCopy]; p[@"topLine"]=@(![p[@"topLine"] boolValue]); [self savePreferences:p];
 }
 - (void)preview:(id)sender {
-    [self close:nil]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/5),dispatch_get_main_queue(),^{ [self prompt:@"preview"]; });
+    [self close:nil]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/5),dispatch_get_main_queue(),^{ [self prompt:@"preview" eyeBreak:NO]; });
 }
 - (void)savePreferences:(NSDictionary *)p {
     if (!ATPreferencesValid(p)) return;
@@ -282,7 +286,6 @@
     [view addSubview:p]; self.controls[key]=p;
 }
 - (void)settings:(id)sender {
-    [self.reminder dismissTransient];
     self.editing=YES; self.panel.acceptsKeyboard=YES; [self.controls removeAllObjects];
     NSVisualEffectView *material=ATMaterial(NSMakeSize(380,672));
     ATCanvas *v=[[ATCanvas alloc] initWithFrame:material.bounds]; [material addSubview:v];
@@ -309,7 +312,7 @@
     [self check:v key:@"threeHours" title:@"剩余 3 小时" y:472];
     [self check:v key:@"oneHour" title:@"剩余 1 小时" y:499];
     [self check:v key:@"preparationReminder" title:@"进入睡前准备" y:526];
-    ATLabel(v,@"入睡 30 分钟后短暂报时，1 小时后常驻显示到起床。时钟每秒更新，点击或按键不会关闭常驻时钟。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
+    ATLabel(v,@"起床后每小时提醒放松双眼。短提示可用鼠标三连击关闭。入睡半小时后报时，满一小时后时钟常驻至起床。",NSMakeRect(24,565,332,38),11,NSColor.secondaryLabelColor,NSFontWeightRegular);
     ATButton(v,@"预览全屏提示",NSMakeRect(20,627,120,30),self,@selector(preview:));
     NSButton *save=ATButton(v,@"保存",NSMakeRect(279,627,81,30),self,@selector(saveSettings:)); save.keyEquivalent=@"\r";
     [self placeContent:material size:material.frame.size]; [self.panel makeKeyAndOrderFront:nil];

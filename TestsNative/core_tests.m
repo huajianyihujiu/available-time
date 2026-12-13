@@ -137,6 +137,42 @@ static void restAndHourTests(void) {
     check([day(@"08:00",p).statusHourLabel isEqual:@"15.0H"] && [day(@"08:00",p).statusPercentageLabel isEqual:@"100%"],@"wake resets status to the waking resource");
     check([n.statusHourLabel isEqual:@"7.0H"] && [n.statusPercentageLabel isEqual:@"87%"],@"positive rest status follows custom overnight rest");
 }
+static void eyeBreakTests(void) {
+    NSDictionary *p=ATDefaultPreferences();
+    ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];
+    evaluate(m,@"08:59",p,YES);
+    NSString *reason=evaluate(m,@"09:00",p,YES);
+    check([reason isEqual:@"eyeBreak"],[NSString stringWithFormat:@"09:00 expected eyeBreak, got %@",reason]);
+    check(m.eyeBreakDue,@"first completed hour");
+    check(!evaluate(m,@"09:00",p,YES) && !m.eyeBreakDue,@"no duplicate within the same hour");
+    for (NSInteger h=10;h<=22;h++) {
+        NSString *hour=[NSString stringWithFormat:@"%02ld:00",h];
+        NSString *primary=h==20 ? @"threeHours" : h==22 ? @"oneHour" : @"eyeBreak";
+        check([evaluate(m,hour,p,YES) isEqual:primary] && m.eyeBreakDue,@"hourly reminder merges with other milestones");
+        check(!evaluate(m,hour,p,YES) && !m.eyeBreakDue,@"one reminder per hour");
+    }
+    check(!evaluate(m,@"23:00",p,YES) && !m.eyeBreakDue,@"no eye break at bedtime");
+    check(!evaluate(m,@"02:00",p,YES) && !m.eyeBreakDue,@"no eye break during rest");
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    check(!evaluate(m,@"08:00",p,YES) && !evaluate(m,@"08:00",p,YES),@"no immediate wake reminder");
+    check(!evaluate(m,@"09:00",p,NO) && !evaluate(m,@"09:00",p,YES),@"away consumes scheduled break");
+    check(!evaluate(m,@"11:21",p,YES),@"no backlog between hours");
+    check([evaluate(m,@"12:00",p,YES) isEqual:@"eyeBreak"],@"next full hour still fires");
+    m=[[ATMilestones alloc] initWithSaved:m.saved];
+    evaluate(m,@"11:59",p,YES);
+    check(!evaluate(m,@"12:00",p,YES),@"break deduplication survives restart and rollback");
+    m=[[ATMilestones alloc] initWithSaved:nil];
+    check(!evaluate(m,@"10:00",p,YES) && !evaluate(m,@"10:00",p,YES),@"no replay on late start");
+    NSMutableDictionary *shift=[p mutableCopy]; shift[@"wake"]=@1397; shift[@"sleep"]=@497;
+    m=[[ATMilestones alloc] initWithSaved:nil]; evaluate(m,@"00:01",shift,YES);
+    check(!evaluate(m,@"00:16",shift,YES) && [evaluate(m,@"00:17",shift,YES) isEqual:@"eyeBreak"],@"23:17 wake schedules first break at 00:17");
+    check([day(@"22:30",p).reminderTime isEqual:@"00:30:00"],@"countdown starts at preparation");
+    ATDay *last=[ATDay at:date(@"2026-10-25T22:59:59+08:00") preferences:p calendar:calendar(@"Asia/Shanghai")];
+    last.now=[last.now dateByAddingTimeInterval:0.85];
+    check([last.reminderTime isEqual:@"00:00:01"],@"positive final fraction rounds to one second");
+    shift[@"preparation"]=@120;
+    check([day(@"06:17",shift).reminderTime isEqual:@"02:00:00"],@"long preparation keeps the hours");
+}
 static void milestoneTests(void) {
     NSDictionary *p=ATDefaultPreferences(); ATMilestones *m=[[ATMilestones alloc] initWithSaved:nil];
     check(!evaluate(m,@"19:59",p,YES),@"first sample only establishes baseline");
@@ -157,10 +193,10 @@ static void milestoneTests(void) {
     evaluate(m,@"19:00",p,YES); check(!evaluate(m,@"22:31",p,YES),@"backward clock no duplicate");
     NSMutableDictionary *tie=[p mutableCopy]; tie[@"preparation"]=@60;
     m=[[ATMilestones alloc] initWithSaved:nil]; evaluate(m,@"21:59",tie,YES);
-    check([evaluate(m,@"22:00",tie,YES) isEqual:@"preparation"],@"overlapping thresholds collapse");
+    check([evaluate(m,@"22:00",tie,YES) isEqual:@"preparation"] && m.eyeBreakDue,@"preparation, one hour and eye break share one reminder");
     NSMutableDictionary *off=[p mutableCopy]; off[@"threeHours"]=@NO;
     m=[[ATMilestones alloc] initWithSaved:nil]; evaluate(m,@"19:59",off,YES);
-    check(!evaluate(m,@"20:00",off,YES),@"disabled milestone silent");
+    check([evaluate(m,@"20:00",off,YES) isEqual:@"eyeBreak"],@"disabled three-hour milestone leaves only the hourly eye break");
     check(!evaluate(m,@"20:01",p,YES),@"enabling milestone no stale alert");
 }
 static void bedtimeTests(void) {
@@ -233,4 +269,4 @@ static void presenceTests(void) {
     ATPresence *restarted=[ATPresence new]; restarted.lastNotice=r.lastNotice; [restarted suspend:at(@"18:14")];
     check(![restarted update:at(@"18:26") idle:0 suspended:NO preferences:p],@"persisted cooldown after restart");
 }
-int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); milestoneTests(); bedtimeTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }
+int main(void) { @autoreleasepool { preferenceTests(); resourceTests(); restAndHourTests(); eyeBreakTests(); milestoneTests(); bedtimeTests(); presenceTests(); printf("PASS: %ld time-resource, milestone, and return-reminder checks\n",checks); } return 0; }

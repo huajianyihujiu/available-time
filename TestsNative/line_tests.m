@@ -71,7 +71,7 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     ATReminderController *reminder=[ATReminderController new];
     NSDate *now=[[NSISO8601DateFormatter new] dateFromString:@"2026-10-25T17:20:00+08:00"];
     ATDay *day=[ATDay at:now preferences:prefs calendar:cal];
-    [reminder showDay:day reason:@"returned"];
+    [reminder showDay:day reason:@"returned" eyeBreak:NO];
     NSView *view=reminder.firstVisibleView;
     check(reminder.visible && view.window.visible,@"return reminder appears");
     check([view.accessibilityLabel hasSuffix:@"，05:40"],@"remaining hours and minutes are zero-padded");
@@ -88,13 +88,33 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     }
     checkReminderImage(view,NO,output);
     ATDay *night=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:@"2026-10-25T23:30:02+08:00"] preferences:prefs calendar:cal];
-    [reminder showDay:night reason:@"afterBedtime"];
+    [reminder showDay:night reason:@"afterBedtime" eyeBreak:NO];
     check([reminder.firstVisibleView.accessibilityLabel isEqual:@"当前时间，23:30:02"],@"night reminder announces local time");
     NSView *brief=reminder.firstVisibleView;
     [reminder updateForDay:[ATDay at:[night.now dateByAddingTimeInterval:1] preferences:prefs calendar:cal] suspended:NO];
     check(!reminder.persistent && reminder.firstVisibleView==brief && [brief.accessibilityLabel hasSuffix:@"23:30:03"],@"brief clock updates in place");
-    [reminder dismissTransient];
-    check(!reminder.visible,@"half-hour reminder remains dismissible");
+    NSTimeInterval t=100;
+    void (^click)(NSEventType,NSTimeInterval)=^(NSEventType type,NSTimeInterval timestamp) {
+        // mouseEventWithType: alone reports button zero even for synthetic right clicks.
+        CGMouseButton button=type==NSEventTypeRightMouseDown ? kCGMouseButtonRight : kCGMouseButtonLeft;
+        CGEventRef event=CGEventCreateMouseEvent(NULL,(CGEventType)type,CGPointZero,button);
+        CGEventSetTimestamp(event,(CGEventTimestamp)(timestamp*NSEC_PER_SEC));
+        [reminder handleMouseDown:[NSEvent eventWithCGEvent:event]];
+        CFRelease(event);
+    };
+    NSTimeInterval step=NSEvent.doubleClickInterval/3;
+    click(NSEventTypeLeftMouseDown,t);
+    check(reminder.visible,@"one click keeps the prompt");
+    click(NSEventTypeLeftMouseDown,t+step);
+    check(reminder.visible,@"two clicks keep the prompt");
+    t+=NSEvent.doubleClickInterval*2;
+    click(NSEventTypeLeftMouseDown,t);
+    check(reminder.visible,@"distant third click starts a new sequence");
+    click(NSEventTypeRightMouseDown,t+step);
+    click(NSEventTypeRightMouseDown,t+2*step);
+    check(reminder.visible,@"different buttons do not combine");
+    click(NSEventTypeRightMouseDown,t+3*step);
+    check(!reminder.visible,@"three consecutive clicks dismiss the half-hour prompt");
 
     ATDay *(^atTime)(NSString *)=^ATDay *(NSString *time) {
         NSString *stamp=[NSString stringWithFormat:@"2026-10-26T%@+08:00",time];
@@ -104,8 +124,8 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     NSView *clock=reminder.firstVisibleView;
     check(reminder.persistent && [clock.accessibilityLabel isEqual:@"当前时间，00:00:00"],@"clock starts at one hour");
     check(![clock.layer animationForKey:@"reminderFade"] && !clock.window.canBecomeKeyWindow && clock.window.ignoresMouseEvents,@"persistent clock has no fade or input capture");
-    [reminder dismissTransient];
-    [reminder showDay:night reason:@"preview"];
+    for (NSInteger n=0;n<3;n++) click(NSEventTypeLeftMouseDown,t+n*step);
+    [reminder showDay:night reason:@"preview" eyeBreak:NO];
     check(reminder.firstVisibleView==clock && reminder.persistent,@"dismissal and previews cannot replace the clock");
     for (NSString *time in @[@"00:00:01",@"00:00:59",@"00:01:00",@"00:30:00",@"01:23:45",@"07:59:59"]) {
         [reminder updateForDay:atTime(time) suspended:NO];
@@ -125,13 +145,33 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     NSMutableDictionary *later=[prefs mutableCopy]; later[@"sleep"]=@45;
     [reminder updateForDay:[ATDay at:atTime(@"01:00:00").now preferences:later calendar:cal] suspended:NO];
     check(!reminder.visible,@"moving bedtime later removes the persistent clock");
+    [reminder showDay:atTime(@"22:30:00") reason:@"preparation" eyeBreak:NO];
+    NSView *countdown=reminder.firstVisibleView;
+    [reminder updateForDay:atTime(@"22:30:01") suspended:NO];
+    check([countdown.accessibilityLabel isEqual:@"睡前准备，00:29:59"],
+          [NSString stringWithFormat:@"expected 00:29:59, got %@",countdown.accessibilityLabel]);
+    check(reminder.firstVisibleView==countdown,@"seconds update without replacing the panel");
+    [reminder updateForDay:atTime(@"22:31:00") suspended:NO];
+    check([countdown.accessibilityLabel hasSuffix:@"00:29:00"],@"countdown crosses minute boundaries");
+    [reminder updateForDay:atTime(@"23:00:00") suspended:NO];
+    check(!reminder.visible,@"countdown stops at bedtime without changing into a clock");
+    [reminder showDay:atTime(@"09:00:00") reason:@"eyeBreak" eyeBreak:YES];
+    check([reminder.firstVisibleView.accessibilityLabel isEqual:@"让眼睛休息一下，今日剩余时间，14:00"],@"eye break has a clear instruction and time");
+    checkReminderImage(reminder.firstVisibleView,NO,[output stringByAppendingString:@".eyes"]);
+    click(NSEventTypeLeftMouseDown,t);
+    click(NSEventTypeLeftMouseDown,t+step);
+    [reminder showDay:atTime(@"22:30:00") reason:@"preparation" eyeBreak:YES];
+    click(NSEventTypeLeftMouseDown,t+2*step);
+    [reminder updateForDay:atTime(@"22:30:02") suspended:NO];
+    check([reminder.firstVisibleView.accessibilityLabel isEqual:@"让眼睛休息一下，睡前准备，00:29:58"],@"new prompt resets clicks and combined reminders keep live seconds");
+    check(reminder.diagnostics.count==NSScreen.screens.count,@"one combined panel per screen");
     for (NSArray *sample in @[@[@"20:00",@"threeHours",@"03:00"],@[@"22:00",@"oneHour",@"01:00"],
-                              @[@"22:30",@"preparation",@"00:30"],@[@"03:30",@"preview",@"03:30:00"],
+                              @[@"22:30",@"preparation",@"00:30:00"],@[@"03:30",@"preview",@"03:30:00"],
                               @[@"00:00",@"preview",@"00:00:00"],@[@"01:30",@"preview",@"01:30:00"],
-                              @[@"22:59",@"preview",@"00:01"],@[@"08:00",@"preview",@"15:00"]]) {
+                              @[@"22:59",@"preview",@"00:01:00"],@[@"08:00",@"preview",@"15:00"]]) {
         NSString *stamp=[NSString stringWithFormat:@"2026-10-25T%@:00+08:00",sample[0]];
         ATDay *item=[ATDay at:[[NSISO8601DateFormatter new] dateFromString:stamp] preferences:prefs calendar:cal];
-        [reminder showDay:item reason:sample[1]];
+        [reminder showDay:item reason:sample[1] eyeBreak:NO];
         check([reminder.firstVisibleView.accessibilityLabel hasSuffix:[@"，" stringByAppendingString:sample[2]]],@"reminder announces the correct time");
     }
     check(reminder.visible && [reminder diagnostics].count==NSScreen.screens.count,@"repeated requests replace the previous reminder");

@@ -74,6 +74,12 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
     NSDateComponents *time=[_calendar components:NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:self.now];
     return [NSString stringWithFormat:@"%02ld:%02ld:%02ld",time.hour,time.minute,time.second];
 }
+- (NSString *)reminderTime {
+    if (!self.active) return self.clockLabel;
+    if (!self.preparing) return [NSString stringWithFormat:@"%02ld:%02ld",self.minutes/60,self.minutes%60];
+    NSInteger seconds=(NSInteger)ceil(self.remaining);
+    return [NSString stringWithFormat:@"%02ld:%02ld:%02ld",seconds/3600,seconds/60%60,seconds%60];
+}
 - (NSString *)hourLabel {
     if (!self.active) return @"休息";
     return self.remaining<360 ? @"<0.1H" : [NSString stringWithFormat:@"%.1fH",self.remaining/3600];
@@ -133,8 +139,21 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
         [self.consumed addObject:key];
         if ([t[2] boolValue] && minutes*60<day.duration && minutes<=nearest) { candidate=t[0]; nearest=minutes; }
     }
-    BOOL wasPrimed=self.primed; self.primed=YES;
-    if (!day.active) {
+    BOOL canNotify=self.primed && eligible;
+    self.primed=YES;
+    _eyeBreakDue=NO;
+    if (day.active) {
+        // Anchor to wake, including schedules that cross midnight. Missed hours never queue.
+        NSInteger minutes=(NSInteger)floor([day.now timeIntervalSinceDate:day.start]/60);
+        if (minutes>=60 && minutes%60==0) {
+            NSString *key=[NSString stringWithFormat:@"eyeBreak-%ld",minutes/60];
+            if (![self.consumed containsObject:key]) {
+                [self.consumed addObject:key];
+                _eyeBreakDue=canNotify;
+                if (!candidate) candidate=@"eyeBreak";
+            }
+        }
+    } else {
         // Only the first half hour is a one-shot reminder. The clock is driven by the current time.
         NSTimeInterval elapsed=[day.now timeIntervalSinceDate:day.end];
         if (elapsed<1800 || elapsed>=1860) return nil;
@@ -143,7 +162,7 @@ static NSDate *WallTime(NSInteger minutes, NSDate *day, NSCalendar *c) {
         [self.consumed addObject:key];
         candidate=@"afterBedtime";
     }
-    return wasPrimed && eligible ? candidate : nil;
+    return canNotify ? candidate : nil;
 }
 @end
 

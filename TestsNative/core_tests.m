@@ -113,17 +113,24 @@ static void restAndHourTests(void) {
     check([day(@"08:00",p).hourLabel isEqual:@"15.0H"],@"decimal hours at wake");
     check([day(@"08:00",p).reminderTime isEqual:@"15.0 小时"],@"whole hours retain the zero");
     check([day(@"17:20",p).reminderTime isEqual:@"5.7 小时"],@"5 hours 40 minutes rounds to 5.7");
-    check([day(@"22:15",p).reminderTime isEqual:@"0.8 小时"],@"45 minutes rounds up at a half tenth");
+    ATDay *shortDay=day(@"22:15",p);
+    check([shortDay.reminderTime isEqual:@"45 分钟"],
+          [NSString stringWithFormat:@"expected 45 分钟, got %@",shortDay.reminderTime]);
+    check([shortDay.durationLabel isEqual:@"45 分钟"] && [shortDay.statusHourLabel isEqual:@"45 分钟"],@"panel and battery use minutes");
+    ATDay *hour=day(@"22:00",p);
+    check([hour.reminderTime isEqual:@"1.0 小时"] && [hour.statusHourLabel isEqual:@"1.0H"],@"exactly an hour stays in hours");
+    hour.now=[hour.now dateByAddingTimeInterval:0.1];
+    check([hour.reminderTime isEqual:@"59 分钟"] && [hour.statusHourLabel isEqual:@"59 分钟"],@"below one hour changes units before rounding");
     ATDay *edge=day(@"18:57",p);
     check([edge.durationLabel isEqual:@"4.1 小时"],@"round exact 4.05 hours up");
     edge.now=[edge.now dateByAddingTimeInterval:1];
     check([edge.reminderTime isEqual:@"4.0 小时"] && [edge.hourLabel isEqual:@"4.0H"],@"round the actual seconds without rounding to minutes first");
-    check([day(@"22:29",p).reminderTime isEqual:@"0.5 小时"],@"decimal hours until preparation");
+    check([day(@"22:29",p).reminderTime isEqual:@"31 分钟"],@"minute display until preparation");
     check([day(@"22:30",p).reminderTime isEqual:@"00:30:00"],@"preparation retains a live countdown");
     check([day(@"23:30",p).reminderTime isEqual:@"23:30:00"],@"night reminders still show the clock");
     check([day(@"18:30",p).hourLabel isEqual:@"4.5H"],@"decimal hour status format");
-    check([day(@"22:54",p).hourLabel isEqual:@"0.1H"],@"one tenth hour boundary");
-    check([day(@"22:55",p).hourLabel isEqual:@"<0.1H"],@"positive final minutes do not round to zero hours");
+    check([day(@"22:54",p).hourLabel isEqual:@"6 分钟"],@"six minutes remain");
+    check([day(@"22:55",p).hourLabel isEqual:@"5 分钟"],@"battery still counts minutes during preparation");
     check([day(@"23:00",p).hourLabel isEqual:@"休息"],@"rest is not available waking time");
     ATDay *bed=day(@"23:00",p);
     check(bed.restDuration==32400 && bed.restRemaining==32400 && bed.restFraction==1,@"rest resets at bedtime for nine hours");
@@ -143,7 +150,8 @@ static void restAndHourTests(void) {
     check([day(@"18:30",p).statusHourLabel isEqual:@"4.5H"] && [day(@"18:30",p).statusPercentageLabel isEqual:@"30%"],@"waking status stays positive");
     check([bed.statusHourLabel isEqual:@"9.0H"] && [bed.statusPercentageLabel isEqual:@"100%"],@"rest starts with positive remaining rest values");
     check([day(@"03:30",p).statusHourLabel isEqual:@"4.5H"] && [day(@"03:30",p).statusPercentageLabel isEqual:@"50%"],@"rest midpoint has positive half remainder");
-    check([last.statusHourLabel isEqual:@"<0.1H"] && [last.statusPercentageLabel isEqual:@"<1%"],@"tiny rest remainder stays positive until waking");
+    check([last.statusHourLabel isEqual:@"1 分钟"] && [last.statusPercentageLabel isEqual:@"<1%"],@"tiny rest remainder stays positive until waking");
+    check([day(@"07:00",p).statusHourLabel isEqual:@"1.0H"] && [day(@"07:01",p).statusHourLabel isEqual:@"59 分钟"],@"rest battery switches at the same threshold");
     check([day(@"08:00",p).statusHourLabel isEqual:@"15.0H"] && [day(@"08:00",p).statusPercentageLabel isEqual:@"100%"],@"wake resets status to the waking resource");
     check([n.statusHourLabel isEqual:@"7.0H"] && [n.statusPercentageLabel isEqual:@"87%"],@"positive rest status follows custom overnight rest");
 }

@@ -30,7 +30,9 @@ static const NSTimeInterval ATReminderDuration=8;
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect bounds=self.bounds;
     BOOL seconds=[self.timeText containsString:@":"];
-    CGFloat size=MIN(NSWidth(bounds)*(seconds ? 0.16 : 0.175),NSHeight(bounds)*0.27);
+    BOOL minutes=[self.timeText hasSuffix:@" 分钟"];
+    CGFloat size=minutes ? MIN(NSWidth(bounds)*0.20,NSHeight(bounds)*0.31)
+                         : MIN(NSWidth(bounds)*(seconds ? 0.16 : 0.175),NSHeight(bounds)*0.27);
     NSFont *base=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightLight];
     NSFontDescriptor *rounded=[base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
     NSFont *digits=rounded ? [NSFont fontWithDescriptor:rounded size:size] : base;
@@ -61,8 +63,9 @@ static const NSTimeInterval ATReminderDuration=8;
     NSMutableAttributedString *numbers=[[NSMutableAttributedString alloc] initWithString:self.timeText
         attributes:@{NSFontAttributeName:digits,NSForegroundColorAttributeName:timeColor,NSShadowAttributeName:shadow}];
     if (!seconds) {
-        NSRange unit=[self.timeText rangeOfString:@" 小时" options:NSBackwardsSearch];
+        NSRange unit=[self.timeText rangeOfString:@" "];
         if (unit.location!=NSNotFound) {
+            unit.length=self.timeText.length-unit.location;
             [numbers addAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size*0.23 weight:NSFontWeightMedium],
                                      NSBaselineOffsetAttributeName:@(size*0.024)} range:unit];
         }
@@ -258,6 +261,7 @@ NSString *ATStatusLabel(ATDay *day) {
 }
 NSString *ATStatusDescription(ATDay *day) {
     if (day.active) return [NSString stringWithFormat:@"剩余 %@，%@",day.percentageLabel,day.durationLabel];
+    if (day.restRemaining<3600) return [NSString stringWithFormat:@"剩余可休息 %@，%@后起床",day.statusPercentageLabel,day.statusHourLabel];
     NSInteger minutes=(NSInteger)ceil(day.restRemaining/60);
     return [NSString stringWithFormat:@"剩余可休息 %@，%ld 小时 %ld 分钟后起床",day.statusPercentageLabel,minutes/60,minutes%60];
 }

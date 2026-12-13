@@ -156,6 +156,14 @@ static void reminderTests(NSDictionary *prefs, NSCalendar *cal, NSString *output
     check([countdown.accessibilityLabel hasSuffix:@"00:29:00"],@"countdown crosses minute boundaries");
     [reminder updateForDay:atTime(@"23:00:00") suspended:NO];
     check(!reminder.visible,@"countdown stops at bedtime without changing into a clock");
+    [reminder showDay:atTime(@"22:00:00") reason:@"oneHour" eyeBreak:NO];
+    NSView *hourView=reminder.firstVisibleView;
+    [reminder updateForDay:atTime(@"22:00:01") suspended:NO];
+    check(reminder.firstVisibleView==hourView && [hourView.accessibilityLabel hasSuffix:@"，59 分钟"],@"live prompt switches to minutes without a new window");
+    checkReminderImage(hourView,NO,[output stringByAppendingString:@".minutes"]);
+    [reminder showDay:atTime(@"22:15:00") reason:@"eyeBreak" eyeBreak:YES];
+    check([reminder.firstVisibleView.accessibilityLabel hasSuffix:@"，45 分钟"],@"eye break uses minutes");
+    check([ATStatusLabel(atTime(@"22:15:00")) hasPrefix:@"45 分钟"] && [ATStatusDescription(atTime(@"07:15:00")) containsString:@"45 分钟后起床"],@"status and rest tooltip show minutes");
     [reminder showDay:atTime(@"09:00:00") reason:@"eyeBreak" eyeBreak:YES];
     check([reminder.firstVisibleView.accessibilityLabel isEqual:@"让眼睛休息一下，今日剩余时间，14.0 小时"],@"eye break has a clear instruction and time");
     checkReminderImage(reminder.firstVisibleView,NO,[output stringByAppendingString:@".eyes"]);

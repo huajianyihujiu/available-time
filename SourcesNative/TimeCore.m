@@ -52,6 +52,11 @@ static NSString *ATDecimalHours(NSTimeInterval seconds) {
     NSInteger tenths=(NSInteger)round(seconds/360.0);
     return [NSString stringWithFormat:@"%ld.%ld",tenths/10,tenths%10];
 }
+static NSString *ATMinutesLabel(NSTimeInterval seconds) {
+    // Keep a partial last minute visible without rounding a sub-hour interval up to 60.
+    NSInteger minutes=MIN(59,(NSInteger)ceil(seconds/60.0));
+    return [NSString stringWithFormat:@"%ld 分钟",minutes];
+}
 @implementation ATDay {
     NSCalendar *_calendar;
 }
@@ -86,7 +91,7 @@ static NSString *ATDecimalHours(NSTimeInterval seconds) {
 }
 - (NSString *)hourLabel {
     if (!self.active) return @"休息";
-    return self.remaining<360 ? @"<0.1H" : [ATDecimalHours(self.remaining) stringByAppendingString:@"H"];
+    return self.remaining<3600 ? ATMinutesLabel(self.remaining) : [ATDecimalHours(self.remaining) stringByAppendingString:@"H"];
 }
 - (NSString *)percentageLabel {
     if (!self.active) return @"休息";
@@ -94,7 +99,7 @@ static NSString *ATDecimalHours(NSTimeInterval seconds) {
 }
 - (NSString *)statusHourLabel {
     if (self.active) return self.hourLabel;
-    return self.restRemaining<360 ? @"<0.1H" : [NSString stringWithFormat:@"%.1fH",self.restRemaining/3600];
+    return self.restRemaining<3600 ? ATMinutesLabel(self.restRemaining) : [NSString stringWithFormat:@"%.1fH",self.restRemaining/3600];
 }
 - (NSString *)statusPercentageLabel {
     if (self.active) return self.percentageLabel;
@@ -110,8 +115,8 @@ static NSString *ATDecimalHours(NSTimeInterval seconds) {
 }
 - (NSString *)durationLabel {
     if (!self.active) return @"休息时段";
+    if (self.remaining<3600) return ATMinutesLabel(self.remaining);
     if (!self.preparing) return [ATDecimalHours(self.remaining) stringByAppendingString:@" 小时"];
-    if (self.minutes<60) return [NSString stringWithFormat:@"%ld 分钟",self.minutes];
     return [NSString stringWithFormat:@"%ld 小时 %ld 分钟",self.minutes/60,self.minutes%60];
 }
 - (NSArray<NSDictionary *> *)blocks {

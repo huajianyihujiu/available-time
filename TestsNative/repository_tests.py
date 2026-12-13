@@ -46,7 +46,8 @@ class RepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             shutil.copytree(ROOT / "Resources", d / "Resources")
-            shutil.copyfile(ROOT / check.LICENSE, d / check.LICENSE)
+            for name in check.LICENSE_FILES:
+                shutil.copyfile(ROOT / name, d / name)
             check.lint(d)
             (d / "SourcesNative").mkdir()
             unit = d / "SourcesNative/main.m"
@@ -67,7 +68,8 @@ class RepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             shutil.copytree(ROOT / "Resources", d / "Resources")
-            shutil.copyfile(ROOT / check.LICENSE, d / check.LICENSE)
+            for name in check.LICENSE_FILES:
+                shutil.copyfile(ROOT / name, d / name)
             root = d / "AGENTS.md"
             root.write_text("Read .agents/rules/project.md.")
             with self.assertRaisesRegex(ValueError, "unavailable project"):

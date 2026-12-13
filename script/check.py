@@ -10,9 +10,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = "huajianyihujiu/available-time"
+REPOSITORY = "mingyi-lab/available-time"
 BUNDLE = "com.lishangrong.availabletime"
-LICENSE = "THIRD_PARTY_NOTICES.md"
+LICENSE_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
 LOCAL = {".build", ".swiftpm", "dist", "evidence", ".git", "__pycache__"}
 
 
@@ -60,7 +60,8 @@ def identity(root):
         meta = plistlib.load(f)
     require(meta.get("CFBundleIdentifier") == BUNDLE and meta.get("CFBundleExecutable") == "AvailableTime"
             and meta.get("LSUIElement") is True, "Unexpected application identity")
-    require((root / LICENSE).stat().st_size > 0, "Empty license")
+    for name in LICENSE_FILES:
+        require((root / name).stat().st_size > 0, f"Empty {name}")
     return meta
 
 
@@ -69,8 +70,9 @@ def package(app):
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as f:
         require(plistlib.load(f) == meta, "Wrong Info.plist")
-    require((ROOT / LICENSE).read_bytes() == (contents / "Resources" / LICENSE).read_bytes(),
-            "Missing or modified license")
+    for name in LICENSE_FILES:
+        require((ROOT / name).read_bytes() == (contents / "Resources" / name).read_bytes(),
+                f"Missing or modified {name}")
     executable = contents / "MacOS" / meta["CFBundleExecutable"]
     require(os.access(executable, os.X_OK), "Executable missing")
 

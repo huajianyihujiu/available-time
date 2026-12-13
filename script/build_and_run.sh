@@ -16,7 +16,7 @@ fi
 if (( STOP )); then pkill -x AvailableTime >/dev/null 2>&1 || true; fi
 mkdir -p .build/native
 export CLANG_MODULE_CACHE_PATH="$APP_ROOT/.build/NativeModules"
-xcrun clang -fobjc-arc -fmodules -O2 -Wall -Wextra -Wno-unused-parameter \
+xcrun clang -arch arm64 -arch x86_64 -fobjc-arc -fmodules -O2 -Wall -Wextra -Wno-unused-parameter \
     -mmacosx-version-min=14.0 -framework Cocoa -framework QuartzCore \
     -I SourcesNative SourcesNative/TimeCore.m SourcesNative/TimeUI.m SourcesNative/main.m \
     -o .build/native/AvailableTime
@@ -35,7 +35,7 @@ if [[ ! -f "$APP_ROOT/dist/AppIcon.icns" ]]; then
     iconutil -c icns "$APP_ROOT/dist/AppIcon.iconset" -o "$APP_ROOT/dist/AppIcon.icns"
 fi
 cp "$APP_ROOT/dist/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-cp THIRD_PARTY_NOTICES.md "$APP_BUNDLE/Contents/Resources/"
+cp LICENSE THIRD_PARTY_NOTICES.md "$APP_BUNDLE/Contents/Resources/"
 plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 codesign --force --sign - --identifier com.lishangrong.availabletime "$APP_BUNDLE"
 python3 -I -B script/check.py package "$APP_BUNDLE"

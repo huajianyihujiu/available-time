@@ -1,6 +1,35 @@
-# 余时
+# 余时 · Available Time
 
-余时是 macOS 14 及以上版本的菜单栏应用。电池显示距入睡或下次起床的剩余时间。点击电池查看半小时方格，进入设置可调整作息、顶部进度线和提醒。
+[English](README.en.md) · [下载 macOS 版](https://github.com/mingyi-lab/available-time/releases/latest) · [反馈问题](https://github.com/mingyi-lab/available-time/issues)
+
+余时把一天的剩余时间显示成菜单栏里的一节电池。白天看离入睡还有多久，夜间看离起床还有多久。适用于 macOS 14 及以上版本，支持 Apple 芯片和 Intel Mac，界面为简体中文。
+
+<img src="docs/status.png" alt="余时菜单栏电池" height="22">
+
+比如，早上 8 点起床、晚上 11 点入睡，下午 5 点 20 分还有 5 小时 40 分钟。点击电池，面板会显示 5.7 小时。每格代表半小时，绿色为剩余时间，灰色为已过时间。
+
+<img src="docs/panel.png" width="348" alt="17:20 的余时面板，剩余 5.7 小时">
+
+## 安装
+
+1. 从[最新版本](https://github.com/mingyi-lab/available-time/releases/latest)下载文件名以 `macOS-universal.zip` 结尾的安装包。下方的 Source code 是源码。
+2. 解压后将「余时.app」拖入「应用程序」，双击打开。应用出现在菜单栏，程序坞中没有图标。
+3. 发布包采用本地临时签名（ad hoc），未经 Apple 公证。若 macOS 提示无法验证开发者，请先对照发布页核验 SHA-256。确认信任来源后，可在「系统设置 → 隐私与安全性」中选择「仍要打开」。也可按下方步骤从源码构建。
+
+## 第一次使用
+
+- **安排作息**　点击电池，再点右上角滑杆按钮。设置起床、入睡和睡前准备时间，点击「保存」。
+- **专注工作**　开启屏幕顶部细进度线，切到全屏时也能看进度。可单独调整返回电脑时的提示和睡前提醒。
+- **试用与退出**　从「•••」选择「预览全屏提示」或「退出余时」。
+
+<details>
+<summary>查看作息与提醒设置</summary>
+
+<img src="docs/settings.png" width="380" alt="设置面板，包含作息、进度线、返回和睡前提醒">
+
+</details>
+
+## 提醒如何工作
 
 从设定的起床时间开始，每满一小时提醒「让眼睛休息一下」，到入睡时间停止。如果过去 30 分钟内（含正好 30 分钟）已显示过「欢迎回来」剩余时间提示，或恰好在此时返回并收到提示，就跳过这次护眼提醒。同期的剩余时间或睡前准备提醒照常显示。跳过的护眼提醒和锁屏、睡眠或离开期间错过的提醒都不会补弹。
 
@@ -10,9 +39,18 @@
 
 入睡满 1 小时后，淡红色时钟每秒更新，常驻到起床时间。三连击也不会关闭常驻时钟。锁屏或睡眠期间隐藏，回来时若仍在常驻时段会自动恢复。
 
-从源码构建并打开应用需要 Xcode Command Line Tools。
+## 从源码构建
+
+安装 Xcode Command Line Tools 和 Python 3。在仓库根目录运行以下命令。
 
 ```sh
+./script/test.sh
 ./script/build_and_run.sh --build
 open dist/余时.app
 ```
+
+在已登录图形桌面的 Mac 上运行 `./script/test.sh --ui` 可额外检查原生菜单栏电池、进度线和提醒。
+
+## 许可
+
+本项目采用 [MIT 许可证](LICENSE)。顶部进度线参考了 Timebar，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
